@@ -1,0 +1,24 @@
+{
+  "name": "reweb-search-layout",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tampermonkey userscript for reformatting Google, Bing, Baidu, Sogou, 360 Search, and DuckDuckGo search results into multi-column cards with full-width AI top placement.",
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "less": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "jsdom": "^25.0.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.0",
+    "vitest": "^2.1.8"
+  }
+}
