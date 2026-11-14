@@ -80,19 +80,39 @@ export class ThemeManager {
           color: var(--reweb-text-primary) !important;
           border-color: #373c48 !important;
         }
-        [data-reweb-card="1"], [data-reweb-ai-banner="1"] {
+        [data-reweb-card="1"],
+        [data-reweb-role="ai"],
+        [data-reweb-ai-banner="1"] {
           background: var(--reweb-card-bg) !important;
           color: var(--reweb-text-primary) !important;
           border-color: var(--reweb-card-border) !important;
         }
-        [data-reweb-card="1"] *, [data-reweb-ai-banner="1"] * {
-          color: inherit;
+        [data-reweb-role="ai"],
+        [data-reweb-ai-banner="1"] {
+          background: var(--reweb-ai-bg) !important;
+          border-color: var(--reweb-ai-border) !important;
         }
-        [data-reweb-card="1"] a, [data-reweb-ai-banner="1"] a {
+        [data-reweb-card="1"] :where(p, div, span, li, h1, h2, h3, h4, h5, h6, dt, dd, em, strong, b, i, small, cite):not(.reweb-ai-badge):not(.reweb-result-num),
+        [data-reweb-role="ai"] :where(p, div, span, li, h1, h2, h3, h4, h5, h6, dt, dd, em, strong, b, i, small, cite):not(.reweb-ai-badge):not(.reweb-result-num),
+        [data-reweb-ai-banner="1"] :where(p, div, span, li, h1, h2, h3, h4, h5, h6, dt, dd, em, strong, b, i, small, cite):not(.reweb-ai-badge):not(.reweb-result-num) {
+          color: var(--reweb-text-primary) !important;
+        }
+        [data-reweb-card="1"] a,
+        [data-reweb-role="ai"] a,
+        [data-reweb-ai-banner="1"] a {
           color: var(--reweb-link-color) !important;
         }
         [data-reweb-card="1"] a:visited {
           color: var(--reweb-link-visited) !important;
+        }
+        .reweb-ai-badge {
+          color: #93c5fd !important;
+          background: rgba(59, 130, 246, 0.18) !important;
+          border-color: rgba(96, 165, 250, 0.35) !important;
+        }
+        .reweb-result-num {
+          background: rgba(59, 130, 246, 0.2) !important;
+          color: #bfdbfe !important;
         }
       `);
     } else if (isEyeCare) {
@@ -188,7 +208,9 @@ export class ThemeManager {
         html, body, #wrapper_wrapper, #container, #rcnt, #b_content, #main, #wrapper {
           background-color: transparent !important;
         }
-        [data-reweb-card="1"], [data-reweb-ai-banner="1"] {
+        [data-reweb-card="1"],
+        [data-reweb-role="ai"],
+        [data-reweb-ai-banner="1"] {
           opacity: ${opacity} !important;
           backdrop-filter: blur(8px) !important;
         }
