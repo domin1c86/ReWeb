@@ -36,9 +36,28 @@ declare module 'less/lib/less/index.js' {
     };
   }
 
+  export interface AbstractPluginLoaderClass {
+    new (): {
+      loadPlugin?(
+        filename: string,
+        basePath: string,
+        context: unknown,
+        environment: unknown,
+        fileManager: unknown
+      ): Promise<unknown>;
+    };
+  }
+
   export interface LessInstance {
     version: number[];
+    options?: Record<string, unknown>;
+    FileManager?: AbstractFileManagerClass;
+    PluginLoader?: AbstractPluginLoaderClass;
     AbstractFileManager: AbstractFileManagerClass;
+    AbstractPluginLoader: AbstractPluginLoaderClass;
+    environment: {
+      addFileManager(fm: unknown): void;
+    };
     render(
       input: string,
       options?: LessRenderOptions
