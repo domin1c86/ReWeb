@@ -287,6 +287,8 @@ export function applyLayoutDom(
     const role = roles.get(item);
     if (!role) continue;
 
+    if (role !== 'ai') item.querySelector(':scope > .reweb-ai-badge')?.remove();
+
     if (role === 'pagination') {
       item.dataset.rewebRole = 'pagination';
       delete item.dataset.rewebCard;

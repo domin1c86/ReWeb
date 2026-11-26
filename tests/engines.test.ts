@@ -75,6 +75,55 @@ describe('Engine adapters & AI full-width pinning', () => {
     ).toBe('1');
   });
 
+  it('spans an external Google overview above its sibling results column', () => {
+    document.body.innerHTML = `
+      <main id="main"><div id="rcnt"><div style="display: contents">
+        <div class="M8OgIe"><h2>AI 概览</h2></div>
+        <div id="center_col"><div id="rso"><div>Result</div></div></div>
+      </div></div></main>`;
+    const adapter = new GoogleAdapter();
+    const cfg = createDefaultEngineConfig('google');
+    applyLayoutCss(adapter, cfg, createDefaultGlobalConfig());
+    applyLayoutDom(document, adapter, cfg);
+    expect(document.querySelector('.M8OgIe')?.getAttribute('data-reweb-ai-banner')).toBe('1');
+    expect(getComputedStyle(document.getElementById('rcnt')!).display).toBe('grid');
+  });
+
+  it('pins an internal Google overview after other headings and clears a stale badge', () => {
+    document.body.innerHTML = `
+      <div id="rso"><div>Result</div><div class="ULSxyf">
+        <h2>AI 模式对话</h2><h2>AI 概览</h2>
+      </div></div>`;
+    const adapter = new GoogleAdapter();
+    const cfg = createDefaultEngineConfig('google');
+    const overview = document.querySelector<HTMLElement>('.ULSxyf')!;
+    applyLayoutDom(document, adapter, cfg);
+    expect(document.querySelector('#rso')?.firstElementChild).toBe(overview);
+    expect(overview.dataset.rewebAiPinned).toBe('1');
+    overview.querySelector('h2:last-child')!.textContent = 'Related questions';
+    applyLayoutDom(document, adapter, cfg);
+    expect(overview.dataset.rewebRole).toBe('widget');
+    expect(overview.querySelector('.reweb-ai-badge')).toBeNull();
+  });
+
+  it('hides Google grid placeholders until they receive result content', () => {
+    document.body.innerHTML = `
+      <div id="rso"><div></div><div class="hlcw0c">
+        <div id="slot"><span></span><script>void 0</script></div>
+        <div><img alt="Image result"></div>
+      </div></div>`;
+    const adapter = new GoogleAdapter();
+    const cfg = createDefaultEngineConfig('google');
+    applyLayoutCss(adapter, cfg, createDefaultGlobalConfig());
+    expect(applyLayoutDom(document, adapter, cfg).items).toHaveLength(1);
+    const placeholders = document.querySelectorAll('[data-reweb-placeholder]');
+    expect(placeholders).toHaveLength(2);
+    for (const slot of placeholders) expect(getComputedStyle(slot).display).toBe('none');
+    document.getElementById('slot')!.append('New result');
+    expect(applyLayoutDom(document, adapter, cfg).items).toHaveLength(2);
+    expect(document.querySelector('#slot')?.hasAttribute('data-reweb-placeholder')).toBe(false);
+  });
+
   it('classifies Bing Copilot, Sogou, 360, and DuckDuckGo items properly', () => {
     const bing = new BingAdapter();
     document.body.innerHTML = `

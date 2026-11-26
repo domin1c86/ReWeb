@@ -17,6 +17,14 @@ const GOOGLE_AI_PATTERNS = [
   '[data-mg-cp]',
 ];
 
+function hasResultContent(node: Node): boolean {
+  if (node.nodeType === Node.TEXT_NODE) return Boolean(node.textContent?.trim());
+  if (!(node instanceof Element)) return false;
+  if (node.matches('script, style, template, noscript, [hidden], .reweb-ai-badge')) return false;
+  if (node.matches('img, video, iframe, svg, canvas, input, button')) return true;
+  return Array.from(node.childNodes).some(hasResultContent);
+}
+
 export class GoogleAdapter implements EngineAdapter {
   public readonly id = 'google' as const;
   public readonly displayName = 'Google';
@@ -41,32 +49,18 @@ export class GoogleAdapter implements EngineAdapter {
 
   public getResultItems(container: HTMLElement): HTMLElement[] {
     const items: HTMLElement[] = [];
-    const isSkippableTag = (el: HTMLElement): boolean =>
-      el.tagName === 'STYLE' ||
-      el.tagName === 'SCRIPT' ||
-      el.tagName === 'NOSCRIPT' ||
-      el.tagName === 'TEMPLATE';
-
-    for (const child of Array.from(container.children)) {
-      if (!(child instanceof HTMLElement)) continue;
-      if (isSkippableTag(child) || isRewebInternalElement(child)) continue;
-      // Flatten Google's grouping wrapper (.hlcw0c) even with a single child so #rso .hlcw0c { display: contents } does not break card boxes
-      if (child.classList.contains('hlcw0c') && child.children.length >= 1) {
-        for (const nested of Array.from(child.children)) {
-          if (
-            nested instanceof HTMLElement &&
-            !isSkippableTag(nested) &&
-            !isRewebInternalElement(nested) &&
-            (nested.textContent?.trim() || nested.querySelector('img'))
-          ) {
-            items.push(nested);
-          }
-        }
-        continue;
+    const collect = (child: Element): void => {
+      if (!(child instanceof HTMLElement) || isRewebInternalElement(child)) return;
+      if (child.matches('script, style, template, noscript')) return;
+      if (child.classList.contains('hlcw0c')) {
+        Array.from(child.children).forEach(collect);
+        return;
       }
-      if (!child.textContent?.trim() && !child.querySelector('img')) continue;
-      items.push(child);
-    }
+      const hasContent = hasResultContent(child);
+      child.toggleAttribute('data-reweb-placeholder', !hasContent);
+      if (hasContent) items.push(child);
+    };
+    Array.from(container.children).forEach(collect);
     return items;
   }
 
@@ -139,9 +133,10 @@ export class GoogleAdapter implements EngineAdapter {
         return true;
       }
     }
-    const heading = el.querySelector('h1, h2, [role="heading"]');
-    const headingText = (heading?.textContent ?? '').trim();
-    return /^(AI 概览|AI Overview|Generative AI)/i.test(headingText);
+    return Array.from(el.querySelectorAll('h1, h2, [role="heading"]')).some(
+      (heading) => !heading.closest('a') &&
+        /^(AI 概览|AI Overview|Generative AI)$/i.test(heading.textContent?.trim() ?? '')
+    );
   }
 
   public getPrimaryLink(el: HTMLElement): HTMLAnchorElement | null {
@@ -205,7 +200,7 @@ export class GoogleAdapter implements EngineAdapter {
     return false;
   }
 
-  public getEngineResetCss(engineCfg: EngineConfig, _globalCfg: GlobalConfig): string {
+  public getEngineResetCss(engineCfg: EngineConfig, globalCfg: GlobalConfig): string {
     if (!engineCfg.layoutEnabled || engineCfg.layoutMode === 'original') return '';
     return `
       #rcnt {
@@ -217,6 +212,13 @@ export class GoogleAdapter implements EngineAdapter {
         padding-inline: 16px !important;
         max-width: 100% !important;
         box-sizing: border-box !important;
+      }
+      #rcnt:has([data-reweb-ai-banner]):not(:has(#center_col [data-reweb-ai-banner])) {
+        display: grid !important;
+        grid-template-columns: minmax(0, var(--reweb-max-width, 1320px)) ${globalCfg.showRightSidebar ? 'auto' : ''} !important;
+      }
+      #rso[data-reweb-grid] [data-reweb-placeholder] {
+        display: none !important;
       }
       #center_col {
         margin-left: 0 !important;
