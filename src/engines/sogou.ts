@@ -87,7 +87,8 @@ export class SogouAdapter implements EngineAdapter {
   public extractNextPageItems(nextDoc: Document): HTMLElement[] {
     const results = this.getResultsContainer(nextDoc);
     if (!results) return [];
-    return this.getResultItems(results).filter((item) => {
+    const groups = [results, ...this.getAdditionalResultsContainers(nextDoc, results)];
+    return groups.flatMap((group) => this.getResultItems(group)).filter((item) => {
       const role = this.classifyItem(item);
       return role === 'organic' || role === 'widget';
     });

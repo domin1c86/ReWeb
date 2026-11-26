@@ -3,6 +3,7 @@ declare const __APP_VERSION__: string;
 interface GmXmlHttpRequestDetails {
   method?: 'GET' | 'HEAD' | 'POST';
   url: string;
+  data?: string;
   headers?: Record<string, string>;
   timeout?: number;
   onload?: (response: GmXmlHttpResponse) => void;

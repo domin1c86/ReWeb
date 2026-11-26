@@ -88,7 +88,7 @@ export class BaiduAdapter implements EngineAdapter {
   }
 
   public getNextPageUrl(doc: Document): string | null {
-    const links = Array.from(doc.querySelectorAll<HTMLAnchorElement>('#page a.n'));
+    const links = Array.from(doc.querySelectorAll<HTMLAnchorElement>('#page a[href], .page_2022 a[href]'));
     const next = links.find((a) => /下一页/.test(a.textContent ?? ''));
     return next?.href || null;
   }

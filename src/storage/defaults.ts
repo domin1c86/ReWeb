@@ -131,7 +131,7 @@ export function createDefaultGlobalConfig(): GlobalConfig {
     debugLog: false,
     resolveRedirects: false,
     removeAds: true,
-    autoPaging: false,
+    autoPaging: true,
     enableFavicon: true,
     showRightSidebar: false,
     enableNumbering: false,

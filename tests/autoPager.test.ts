@@ -1,6 +1,90 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { detectEngineByHostname } from '../src/engines/registry';
 import { GoogleAdapter } from '../src/engines/google';
 import { AutoPager, sanitizeDocumentFragment } from '../src/features/autoPager';
+
+describe('scroll pagination', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function observeBottom() {
+    let intersect!: () => void;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = () => callback([{ isIntersecting: true }]);
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    });
+    return () => intersect();
+  }
+
+  it.each([
+    ['www.google.com', '<div id="rso">@</div>', '<a id="pnnext" href="?page=2">Next</a>'],
+    ['www.bing.com', '<ol id="b_results">@</ol>', '<a class="sb_pagN" href="?page=2">Next</a>'],
+    ['www.baidu.com', '<div id="content_left">@</div>', '<div id="page"><a href="?page=2">下一页</a></div>'],
+    ['www.sogou.com', '<div class="results">@</div>', '<a id="sogou_next" href="?page=2">下一页</a>'],
+    ['www.so.com', '<ul class="result">@</ul>', '<a id="snext" href="?page=2">下一页</a>'],
+    ['html.duckduckgo.com', '<div id="links">@</div>', '<div class="nav-link"><form method="post" action="/html/"><input name="s" value="2"></form></div>'],
+  ])('appends successive pages on intersection for %s, including late pagination', async (host, shell, link) => {
+    const bottom = observeBottom();
+    const adapter = detectEngineByHostname(host)!;
+    const itemClass = host === 'www.bing.com' ? 'b_algo' : 'result';
+    const results = (n: number) => shell.replace('@', `<li class="${itemClass}"><a href="/item"><h3>Result ${n}</h3></a></li>`);
+    document.body.innerHTML = results(1);
+    const container = adapter.getResultsContainer(document)!;
+    const fetcher = vi.fn(async (_url: string, _signal?: AbortSignal, _body?: URLSearchParams) =>
+      fetcher.mock.calls.length === 1 ? results(2) + link.replaceAll('2', '3') : results(3));
+    const pager = new AutoPager(fetcher);
+    const sync = () => pager.sync(document, adapter, container, true, sync);
+    sync();
+    document.body.insertAdjacentHTML('beforeend', link);
+    sync();
+    bottom();
+    bottom();
+    await vi.waitFor(() => expect(container.textContent).toContain('Result 2'));
+    bottom();
+    await vi.waitFor(() => expect(container.textContent).toContain('Result 3'));
+    sync();
+    bottom();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    if (host === 'html.duckduckgo.com') {
+      expect(fetcher.mock.calls.map((call) => call[2]?.get('s'))).toEqual(['2', '3']);
+    }
+    expect(container.querySelectorAll('.reweb-page-divider')).toHaveLength(2);
+    pager.reset();
+  });
+
+  it('continues after the last Sogou result group and imports every group in order', async () => {
+    const bottom = observeBottom();
+    const adapter = detectEngineByHostname('www.sogou.com')!;
+    const groups = (a: string, b: string) => `<main id="main"><div class="js-page-results">
+      <div class="results"><div class="rb">${a}</div></div>
+      <div class="results"><div class="rb">${b}</div></div></div></main>`;
+    document.body.innerHTML = groups('A', 'B') + '<a id="sogou_next" href="?page=2">下一页</a>';
+    const pager = new AutoPager(async () => groups('C', 'D'));
+    pager.sync(document, adapter, adapter.getResultsContainer(document), true, vi.fn());
+    bottom();
+    await vi.waitFor(() => expect(document.querySelectorAll('.results')[1].textContent).toBe('B第 2 页CD'));
+    pager.reset();
+  });
+
+  it('uses the native DuckDuckGo button and stops observing when disabled', () => {
+    const bottom = observeBottom();
+    document.body.innerHTML = '<ol class="react-results--main"></ol><button id="more-results">More</button>';
+    const button = document.querySelector('button')!;
+    const click = vi.spyOn(button, 'click');
+    const adapter = detectEngineByHostname('duckduckgo.com')!;
+    const pager = new AutoPager();
+    const container = adapter.getResultsContainer(document);
+    pager.sync(document, adapter, container, true, vi.fn());
+    bottom();
+    expect(click).toHaveBeenCalledTimes(1);
+    pager.sync(document, adapter, container, false, vi.fn());
+    bottom();
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('AutoPager & HTML sanitization', () => {
   it('strips scripts, iframes, event handlers, and javascript: links when parsing HTML', () => {

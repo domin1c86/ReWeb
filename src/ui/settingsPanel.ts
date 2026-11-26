@@ -615,7 +615,7 @@ export class SettingsPanel {
     card.appendChild(
       this.createToggleRow({
         id: 'global-autopage',
-        label: '🙃 附加2-自动翻页',
+        label: '滚动到底部自动翻页',
         checked: globalCfg.autoPaging,
         supported: true,
         helpText: '页面滚动接近底部时自动安全解析并追加下一页搜索结果，并保持多列卡片连续排版。',

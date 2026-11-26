@@ -25,6 +25,8 @@ export interface EngineAdapter {
   getAdSelectors(): string[];
   getPredictionSelectors(): string[];
   getNextPageUrl(doc: Document): string | null;
+  getLoadMoreButton?(doc: Document): HTMLElement | null;
+  getNextPageBody?(doc: Document): URLSearchParams | undefined;
   extractNextPageItems(nextDoc: Document): HTMLElement[];
   decodeSyncRedirect(rawUrl: string): string | null;
   isOpaqueRedirectUrl(rawUrl: string): boolean;

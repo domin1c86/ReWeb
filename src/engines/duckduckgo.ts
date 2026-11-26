@@ -101,8 +101,29 @@ export class DuckDuckGoAdapter implements EngineAdapter {
   }
 
   public getNextPageUrl(doc: Document): string | null {
-    const nextLink = doc.querySelector<HTMLAnchorElement>('.result--more__btn[href]');
-    return nextLink?.href || null;
+    const form = this.getNextForm(doc);
+    if (form) return new URL(form.getAttribute('action') || '', doc.baseURI).href;
+    const link = doc.querySelector<HTMLAnchorElement>('.result--more__btn[href]:not([href^="#"])');
+    return link && /^https?:$/.test(link.protocol) ? link.href : null;
+  }
+
+  private getNextForm(doc: Document): HTMLFormElement | null {
+    const forms = doc.querySelectorAll<HTMLFormElement>('.nav-link form[method="post" i]:has(input[name="s"])');
+    return Array.from(forms).find((form) => !form.querySelector('input[name="s"][value="0"], input[type="submit"][value*="previous" i]')) ?? null;
+  }
+
+  public getNextPageBody(doc: Document): URLSearchParams | undefined {
+    const form = this.getNextForm(doc);
+    if (!form) return undefined;
+    const params = new URLSearchParams();
+    new FormData(form).forEach((value, name) => {
+      if (typeof value === 'string') params.append(name, value);
+    });
+    return params;
+  }
+
+  public getLoadMoreButton(doc: Document): HTMLElement | null {
+    return doc.querySelector('button#more-results:not(:disabled), a#more-results[href^="#"], button[data-testid="more-results"]:not(:disabled)');
   }
 
   public extractNextPageItems(nextDoc: Document): HTMLElement[] {

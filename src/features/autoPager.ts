@@ -1,7 +1,7 @@
 import type { EngineAdapter } from '../engines/base';
 import { logger } from '../utils/logger';
 
-export type HtmlFetcher = (url: string, signal?: AbortSignal) => Promise<string | null>;
+export type HtmlFetcher = (url: string, signal?: AbortSignal, body?: URLSearchParams) => Promise<string | null>;
 
 const UNSAFE_TAGS = new Set([
   'SCRIPT',
@@ -55,15 +55,15 @@ export function sanitizeDocumentFragment(rawHtml: string, baseUrl: string): Docu
   return parsed;
 }
 
-async function defaultHtmlFetcher(url: string, signal?: AbortSignal): Promise<string | null> {
-  if (signal?.aborted) return null;
+async function defaultHtmlFetcher(url: string, signal?: AbortSignal, body?: URLSearchParams): Promise<string | null> {
+  if (signal?.aborted || new URL(url, location.href).origin !== location.origin) return null;
 
   const fetchSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(8_000)])
     : AbortSignal.timeout(8_000);
 
   try {
-    const res = await fetch(url, { credentials: 'include', signal: fetchSignal });
+    const res = await fetch(url, { method: body ? 'POST' : 'GET', body, credentials: 'include', signal: fetchSignal });
     if (res.ok) {
       return await res.text();
     }
@@ -98,7 +98,9 @@ async function defaultHtmlFetcher(url: string, signal?: AbortSignal): Promise<st
       signal?.addEventListener('abort', onAbort, { once: true });
 
       handle = GM_xmlhttpRequest({
-        method: 'GET',
+        method: body ? 'POST' : 'GET',
+        data: body?.toString(),
+        headers: body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : undefined,
         url,
         timeout: 10000,
         onload: (r) => finish(r.status >= 200 && r.status < 400 ? r.responseText : null),
@@ -117,6 +119,10 @@ export class AutoPager {
   private state: 'idle' | 'loading' | 'done' | 'error' = 'idle';
   private pageNumber = 1;
   private nextUrl: string | null = null;
+  private nextBody?: URLSearchParams;
+  private container: HTMLElement | null = null;
+  private nativeButton: HTMLElement | null = null;
+  private observedContainer: HTMLElement | null = null;
   private visitedUrls = new Set<string>();
   private sessionId = 0;
   private abortController: AbortController | null = null;
@@ -133,21 +139,45 @@ export class AutoPager {
     enabled: boolean,
     onItemsAppended: () => void
   ): void {
-    if (!enabled || !container) {
+    if (container && this.container !== container) {
+      this.reset();
+      this.container = container;
+    }
+    if (!enabled || !container || this.state === 'done') {
       this.teardown();
       return;
     }
 
+    container = adapter.getAdditionalResultsContainers?.(doc, container).at(-1) ?? container;
+    const button = adapter.getLoadMoreButton?.(doc);
+    if (button) {
+      if (button !== this.nativeButton && typeof IntersectionObserver === 'function') {
+        this.teardown();
+        this.nativeButton = button;
+        this.observer = new IntersectionObserver((entries) => {
+          if (this.nativeButton === button && button.isConnected && entries.some((entry) => entry.isIntersecting)) {
+            button.click();
+          }
+        });
+        this.observer.observe(button);
+      }
+      return;
+    }
+    if (this.nativeButton) this.teardown();
     if (!this.nextUrl) {
       this.nextUrl = adapter.getNextPageUrl(doc);
+      this.nextBody = adapter.getNextPageBody?.(doc);
     }
 
     if (!this.nextUrl) {
-      this.state = 'done';
       this.teardown();
       return;
     }
 
+    if (this.observedContainer !== container) {
+      this.teardown();
+      this.observedContainer = container;
+    }
     this.ensureSentinel(doc, container, adapter, onItemsAppended);
   }
 
@@ -156,6 +186,8 @@ export class AutoPager {
     this.state = 'idle';
     this.pageNumber = 1;
     this.nextUrl = null;
+    this.nextBody = undefined;
+    this.container = null;
     this.visitedUrls.clear();
   }
 
@@ -177,10 +209,11 @@ export class AutoPager {
       container.appendChild(this.sentinel);
     }
 
+
     if (!this.observer && typeof IntersectionObserver === 'function') {
       this.observer = new IntersectionObserver(
         (entries) => {
-          if (entries.some((e) => e.isIntersecting)) {
+          if (this.sentinel?.parentElement === container && entries.some((entry) => entry.isIntersecting)) {
             void this.loadNextPage(doc, adapter, container, onItemsAppended);
           }
         },
@@ -198,7 +231,9 @@ export class AutoPager {
   ): Promise<number> {
     if (this.state === 'loading' || this.state === 'done') return 0;
     const url = this.nextUrl ?? adapter.getNextPageUrl(doc);
-    if (!url || this.visitedUrls.has(url)) {
+    const body = this.nextUrl ? this.nextBody : adapter.getNextPageBody?.(doc);
+    const key = JSON.stringify([url, body?.toString()]);
+    if (!url || this.visitedUrls.has(key)) {
       this.state = 'done';
       return 0;
     }
@@ -211,8 +246,8 @@ export class AutoPager {
     this.state = 'loading';
     logger.debug('AutoPager', `Loading page ${this.pageNumber + 1}: ${url}`);
 
-    const html = await this.fetcher(url, controller.signal);
-    if (currentSession !== this.sessionId || controller.signal.aborted) {
+    const html = await this.fetcher(url, controller.signal, body);
+    if (currentSession !== this.sessionId || controller.signal.aborted || !container.isConnected) {
       return 0;
     }
 
@@ -221,10 +256,11 @@ export class AutoPager {
       return 0;
     }
 
-    this.visitedUrls.add(url);
+    this.visitedUrls.add(key);
     const sanitizedDoc = sanitizeDocumentFragment(html, url);
     const nextItems = adapter.extractNextPageItems(sanitizedDoc);
     this.nextUrl = adapter.getNextPageUrl(sanitizedDoc);
+    this.nextBody = adapter.getNextPageBody?.(sanitizedDoc);
 
     if (nextItems.length === 0) {
       this.state = 'done';
@@ -236,14 +272,16 @@ export class AutoPager {
     const divider = doc.createElement(isList ? 'li' : 'div');
     divider.className = 'reweb-page-divider';
     divider.textContent = `第 ${this.pageNumber} 页`;
-    container.appendChild(divider);
+    const pagination = adapter.getResultItems(container).find((item) => adapter.classifyItem(item) === 'pagination' && item.parentElement === container);
+    const insertionPoint = pagination ?? this.sentinel;
+    container.insertBefore(divider, insertionPoint);
 
     const frag = doc.createDocumentFragment();
     for (const item of nextItems) {
       const imported = doc.importNode(item, true);
       frag.appendChild(imported);
     }
-    container.appendChild(frag);
+    container.insertBefore(frag, insertionPoint);
 
     if (this.sentinel?.isConnected && this.sentinel.parentElement === container) {
       container.appendChild(this.sentinel);
@@ -261,6 +299,8 @@ export class AutoPager {
 
   public teardown(): void {
     this.sessionId++;
+    this.nativeButton = null;
+    this.observedContainer = null;
     this.abortController?.abort();
     this.abortController = null;
     if (this.state === 'loading') {
