@@ -11,6 +11,23 @@ import { applyLayoutCss, applyLayoutDom } from '../src/features/layoutEngine';
 import { createDefaultEngineConfig, createDefaultGlobalConfig } from '../src/storage/defaults';
 
 describe('Engine adapters & AI full-width pinning', () => {
+  it.each([
+    new BaiduAdapter(), new BingAdapter(), new DuckDuckGoAdapter(),
+    new GoogleAdapter(), new SoAdapter(), new SogouAdapter(),
+  ])('enables header alignment only in centered layouts for $id', (adapter) => {
+    const cfg = createDefaultEngineConfig(adapter.id);
+    const global = createDefaultGlobalConfig();
+    const headerWidth = () => getComputedStyle(document.documentElement).getPropertyValue('--reweb-header-width');
+    for (const layoutMode of ['single-center', 'double-center', 'triple', 'quad'] as const) {
+      applyLayoutCss(adapter, { ...cfg, layoutMode }, global);
+      expect(headerWidth()).toContain('min(');
+    }
+    for (const mode of [{ layoutMode: 'single' }, { layoutMode: 'original' }, { layoutEnabled: false }] as const) {
+      applyLayoutCss(adapter, { ...cfg, ...mode }, global);
+      expect(headerWidth()).toBe('');
+    }
+  });
+
   it('detects all 6 supported search engines accurately while ignoring homepages', () => {
     expect(detectEngineByUrl('https://www.google.com/search?q=TAM')?.id).toBe('google');
     expect(detectEngineByUrl('https://www.google.com/search?q=TAM&udm=2')).toBeNull();
