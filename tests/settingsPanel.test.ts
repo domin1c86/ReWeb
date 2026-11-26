@@ -62,6 +62,23 @@ describe('SettingsPanel UI', () => {
     expect(host?.getAttribute('data-theme')).toBe('dark');
   });
 
+  it('saves the warm white preset and a custom page color across reloads', () => {
+    const store = new ConfigStore();
+    const panel = new SettingsPanel(store, { getActiveEngineId: () => 'google', getBlockedCount: () => 0 });
+    panel.open('global');
+    const shadow = document.getElementById('reweb-settings-host')!.shadowRoot!;
+    const picker = shadow.querySelector<HTMLInputElement>('#rw-page-color')!;
+    expect(picker.value).toBe('#ffffff');
+    const warm = shadow.querySelector<HTMLButtonElement>('button[value="#fff8ed"]')!;
+    warm.click();
+    expect(picker.value).toBe('#fff8ed');
+    expect(warm.getAttribute('aria-pressed')).toBe('true');
+    picker.value = '#f4f0ea';
+    picker.dispatchEvent(new Event('change'));
+    expect(warm.getAttribute('aria-pressed')).toBe('false');
+    expect(new ConfigStore().getGlobal().pageBackgroundColor).toBe('#f4f0ea');
+  });
+
   it('supports accessible tabpanel semantics, arrow-key tab switching, and resets pending reset confirmation on close', () => {
     const store = new ConfigStore();
     const panel = new SettingsPanel(store, {

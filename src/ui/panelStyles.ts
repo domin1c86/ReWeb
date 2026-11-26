@@ -443,6 +443,21 @@ export function getPanelStyles(): string {
       gap: 10px;
     }
 
+    .rw-background-colors {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      border: 0;
+      padding: 0;
+      margin: 0;
+    }
+    .rw-background-colors legend { margin-bottom: 8px; font-weight: 600; }
+    .rw-background-colors .rw-btn[aria-pressed="true"] {
+      border-color: var(--rw-primary);
+      color: var(--rw-primary);
+    }
+    .rw-background-colors input { width: 36px; height: 28px; cursor: pointer; }
     .rw-input-row {
       display: flex;
       align-items: center;

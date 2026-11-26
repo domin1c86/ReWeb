@@ -87,6 +87,10 @@ function sanitizeGlobalConfig(raw: unknown): GlobalConfig {
     removeUnderline:
       typeof obj.removeUnderline === 'boolean' ? obj.removeUnderline : defaults.removeUnderline,
     darkMode: typeof obj.darkMode === 'boolean' ? obj.darkMode : defaults.darkMode,
+    pageBackgroundColor:
+      typeof obj.pageBackgroundColor === 'string' && /^#[0-9a-f]{6}$/i.test(obj.pageBackgroundColor)
+        ? obj.pageBackgroundColor.toLowerCase()
+        : defaults.pageBackgroundColor,
     blockerEnabled:
       typeof obj.blockerEnabled === 'boolean' ? obj.blockerEnabled : defaults.blockerEnabled,
     blockerRules,

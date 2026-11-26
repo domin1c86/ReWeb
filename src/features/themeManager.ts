@@ -1,5 +1,5 @@
 import type { EngineAdapter } from '../engines/base';
-import { ENGINE_CAPABILITIES } from '../storage/defaults';
+import { ENGINE_CAPABILITIES, WARM_BACKGROUND } from '../storage/defaults';
 import type { EngineConfig, EngineId, GlobalConfig } from '../types/config';
 import { removeElementById, upsertStyleElement } from '../utils/dom';
 import { logger } from '../utils/logger';
@@ -129,13 +129,13 @@ export class ThemeManager {
       cssChunks.push(`
         :root {
           color-scheme: light;
-          --reweb-page-bg: #f3eedf;
+          --reweb-page-bg: ${WARM_BACKGROUND};
           --reweb-card-bg: #fbf8ee;
           --reweb-card-border: #e2dac4;
           --reweb-card-shadow: 0 1px 4px rgba(85, 72, 42, 0.08);
           --reweb-card-hover-border: #cbbd99;
           --reweb-card-hover-shadow: 0 4px 14px rgba(85, 72, 42, 0.12);
-          --reweb-ai-bg: linear-gradient(135deg, #f6f1de 0%, #fbf8ee 100%);
+          --reweb-ai-bg: #ffffff;
           --reweb-ai-border: #d5c7a3;
           --reweb-text-primary: #2d2922;
           --reweb-text-muted: #665d4f;
@@ -150,13 +150,13 @@ export class ThemeManager {
     } else {
       cssChunks.push(`
         :root {
-          --reweb-page-bg: #f6f8fa;
+          --reweb-page-bg: ${globalCfg.pageBackgroundColor};
           --reweb-card-bg: #ffffff;
           --reweb-card-border: #e5e7eb;
           --reweb-card-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
           --reweb-card-hover-border: #cbd5e1;
           --reweb-card-hover-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
-          --reweb-ai-bg: linear-gradient(135deg, #f0f6ff 0%, #ffffff 100%);
+          --reweb-ai-bg: #ffffff;
           --reweb-ai-border: #bfdbfe;
           --reweb-text-primary: #1f2937;
           --reweb-text-muted: #6b7280;

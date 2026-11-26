@@ -136,7 +136,7 @@ export function applyLayoutCss(
     [data-reweb-ai-banner="1"] {
       /* Contain native full-bleed fades without creating a scroll container. */
       overflow-x: clip !important;
-      background: var(--reweb-ai-bg, linear-gradient(135deg, #f0f6ff 0%, #ffffff 100%)) !important;
+      background: var(--reweb-ai-bg, #ffffff) !important;
       border: 1px solid var(--reweb-ai-border, #bfdbfe) !important;
       box-shadow: 0 2px 10px rgba(37, 99, 235, 0.07) !important;
       box-sizing: border-box !important;

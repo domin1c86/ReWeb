@@ -54,6 +54,7 @@ export interface GlobalConfig {
   removeUnderline: boolean;
   /** 附加7: 暗黑主题色-暗黑模式开启 */
   darkMode: boolean;
+  pageBackgroundColor: string;
   /** 拦截功能-按需开启 */
   blockerEnabled: boolean;
   /** 域名/通配符/关键词/正则屏蔽规则 */

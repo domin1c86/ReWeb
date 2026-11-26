@@ -1,5 +1,5 @@
 import { compileLess } from '../features/lessCompiler';
-import { ENGINE_CAPABILITIES, ENGINE_LABELS, ENGINE_ORDER } from '../storage/defaults';
+import { ENGINE_CAPABILITIES, ENGINE_LABELS, ENGINE_ORDER, WARM_BACKGROUND, WHITE_BACKGROUND } from '../storage/defaults';
 import type { ConfigStore } from '../storage/store';
 import type { EngineId, LayoutMode } from '../types/config';
 import { getPanelStyles } from './panelStyles';
@@ -523,6 +523,38 @@ export class SettingsPanel {
 
     const card = document.createElement('div');
     card.className = 'rw-card';
+    const colors = document.createElement('fieldset');
+    colors.className = 'rw-background-colors';
+    const legend = document.createElement('legend');
+    legend.textContent = '浅色页面背景';
+    const picker = document.createElement('input');
+    picker.type = 'color';
+    picker.id = 'rw-page-color';
+    picker.value = globalCfg.pageBackgroundColor;
+    const label = document.createElement('label');
+    label.htmlFor = picker.id;
+    label.textContent = '自定义';
+    colors.append(legend);
+    const applyColor = (value: string) => {
+      this.store.updateGlobal({ pageBackgroundColor: value });
+      picker.value = value;
+      for (const preset of colors.querySelectorAll<HTMLButtonElement>('button')) {
+        preset.setAttribute('aria-pressed', String(preset.value === value));
+      }
+    };
+    for (const [name, value] of [['纯白', WHITE_BACKGROUND], ['护眼暖白', WARM_BACKGROUND]]) {
+      const preset = document.createElement('button');
+      preset.type = 'button';
+      preset.className = 'rw-btn';
+      preset.textContent = name;
+      preset.value = value;
+      preset.setAttribute('aria-pressed', String(value === picker.value));
+      preset.addEventListener('click', () => applyColor(value));
+      colors.append(preset);
+    }
+    picker.addEventListener('change', () => applyColor(picker.value));
+    colors.append(label, picker);
+    card.append(colors, this.createDivider());
 
     // 调试项
     const debugTitle = document.createElement('h2');

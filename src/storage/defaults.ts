@@ -1,6 +1,8 @@
 import type { AppConfig, EngineCapabilities, EngineConfig, EngineId, GlobalConfig } from '../types/config';
 
 export const CONFIG_SCHEMA_VERSION = 1;
+export const WHITE_BACKGROUND = '#ffffff';
+export const WARM_BACKGROUND = '#fff8ed';
 
 export const ENGINE_ORDER: EngineId[] = [
   'baidu',
@@ -135,6 +137,7 @@ export function createDefaultGlobalConfig(): GlobalConfig {
     enableNumbering: false,
     removeUnderline: true,
     darkMode: false,
+    pageBackgroundColor: WHITE_BACKGROUND,
     blockerEnabled: false,
     blockerRules: [],
     customLessEnabled: false,
