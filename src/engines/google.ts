@@ -220,6 +220,14 @@ export class GoogleAdapter implements EngineAdapter {
       #rso[data-reweb-grid] [data-reweb-placeholder] {
         display: none !important;
       }
+      :is([data-reweb-role="ai"], [data-reweb-ai-banner]) .iIXkZe {
+        inset-inline: 0 !important;
+      }
+      /* Google caps its disclosure button at 652px beside the sources column. */
+      :is([data-reweb-role="ai"], [data-reweb-ai-banner]) .iIXkZe:has(+ .RDmXvc:not(.BgrTif)),
+      :is([data-reweb-role="ai"], [data-reweb-ai-banner]) [data-disable-full-width-button] .iIXkZe {
+        max-width: 652px !important;
+      }
       #center_col {
         margin-left: 0 !important;
         margin-right: 0 !important;

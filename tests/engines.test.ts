@@ -14,6 +14,21 @@ describe('Engine adapters & AI full-width pinning', () => {
   it.each([
     new BaiduAdapter(), new BingAdapter(), new DuckDuckGoAdapter(),
     new GoogleAdapter(), new SoAdapter(), new SogouAdapter(),
+  ])('contains AI overlay paint without clipping ordinary results on $id', (adapter) => {
+    document.body.innerHTML = '<div data-reweb-role="ai"></div><div data-reweb-ai-banner="1"></div><div data-reweb-role="organic"></div>';
+    const cfg = createDefaultEngineConfig(adapter.id);
+    applyLayoutCss(adapter, cfg, createDefaultGlobalConfig());
+    const [answer, banner, organic] = Array.from(document.body.children);
+    expect(getComputedStyle(answer).overflowX).toBe('clip');
+    expect(getComputedStyle(banner).overflowX).toBe('clip');
+    expect(getComputedStyle(organic).overflowX).not.toBe('clip');
+    applyLayoutCss(adapter, { ...cfg, layoutMode: 'original' }, createDefaultGlobalConfig());
+    expect(getComputedStyle(answer).overflowX).not.toBe('clip');
+  });
+
+  it.each([
+    new BaiduAdapter(), new BingAdapter(), new DuckDuckGoAdapter(),
+    new GoogleAdapter(), new SoAdapter(), new SogouAdapter(),
   ])('enables header alignment only in centered layouts for $id', (adapter) => {
     const cfg = createDefaultEngineConfig(adapter.id);
     const global = createDefaultGlobalConfig();
@@ -90,6 +105,15 @@ describe('Engine adapters & AI full-width pinning', () => {
     expect(
       document.querySelector<HTMLElement>('#m-x-content > div')?.dataset.rewebAiBanner
     ).toBe('1');
+  });
+
+  it('limits the Google collapse fade to the narrow button beside citations', () => {
+    document.body.innerHTML = '<article data-reweb-role="ai"><div class="iIXkZe"></div><button class="RDmXvc"></button></article>';
+    applyLayoutCss(new GoogleAdapter(), createDefaultEngineConfig('google'), createDefaultGlobalConfig());
+    const fade = document.querySelector('.iIXkZe')!;
+    expect(getComputedStyle(fade).maxWidth).toBe('652px');
+    document.querySelector('button')!.classList.add('BgrTif');
+    expect(getComputedStyle(fade).maxWidth).not.toBe('652px');
   });
 
   it('spans an external Google overview above its sibling results column', () => {
