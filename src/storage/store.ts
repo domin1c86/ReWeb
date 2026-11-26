@@ -1,4 +1,5 @@
 import type { AppConfig, EngineConfig, EngineId, GlobalConfig, LayoutMode } from '../types/config';
+import { logger } from '../utils/logger';
 import {
   CONFIG_SCHEMA_VERSION,
   ENGINE_ORDER,
@@ -147,11 +148,15 @@ export class ConfigStore {
   }
 
   private persist(config: AppConfig): void {
-    const serialized = JSON.stringify(config);
-    if (hasGmStorage()) {
-      GM_setValue(STORAGE_KEY, serialized);
-    } else {
-      globalThis.localStorage?.setItem(STORAGE_KEY, serialized);
+    try {
+      const serialized = JSON.stringify(config);
+      if (hasGmStorage()) {
+        GM_setValue(STORAGE_KEY, serialized);
+      } else {
+        globalThis.localStorage?.setItem(STORAGE_KEY, serialized);
+      }
+    } catch (err) {
+      logger.error('ConfigStore', 'Failed to persist config:', err);
     }
   }
 
@@ -253,6 +258,9 @@ export class ConfigStore {
 
   public destroy(): void {
     this.listeners.clear();
-    void this.gmListenerId;
+    if (this.gmListenerId !== null && typeof GM_removeValueChangeListener === 'function') {
+      GM_removeValueChangeListener(this.gmListenerId);
+      this.gmListenerId = null;
+    }
   }
 }

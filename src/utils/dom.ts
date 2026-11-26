@@ -4,7 +4,9 @@ export function upsertStyleElement(id: string, css: string, parent?: ParentNode)
   if (!style) {
     style = document.createElement('style');
     style.id = id;
-    targetParent.appendChild(style);
+    targetParent?.appendChild(style);
+  } else if (!parent && document.head && style.parentNode !== document.head) {
+    document.head.appendChild(style);
   }
   if (style.textContent !== css) {
     style.textContent = css;
@@ -40,7 +42,7 @@ export function rafBatch<T>(items: T[], handler: (item: T, index: number) => voi
 
 export function isValidHttpUrl(raw: string): boolean {
   try {
-    const parsed = new URL(raw, window.location?.href ?? 'https://example.com');
+    const parsed = new URL(raw);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
   } catch {
     return false;

@@ -18,6 +18,7 @@ type ActiveTab = 'engine' | 'global';
 export interface PanelCallbacks {
   getActiveEngineId: () => EngineId;
   getBlockedCount: () => number;
+  onPreviewBackground?: (opacity: number, blur: number) => void;
 }
 
 export class SettingsPanel {
@@ -28,6 +29,7 @@ export class SettingsPanel {
   private titleEl: HTMLElement | null = null;
   private tabEngineBtn: HTMLButtonElement | null = null;
   private tabGlobalBtn: HTMLButtonElement | null = null;
+  private resetBtnEl: HTMLButtonElement | null = null;
   private activeTab: ActiveTab = 'engine';
   private editingEngineId: EngineId;
   private openTips = new Set<string>();
@@ -59,7 +61,7 @@ export class SettingsPanel {
   }
 
   public close(): void {
-    this.confirmResetPending = false;
+    this.clearResetConfirmation();
     if (this.dialog?.open) {
       if (typeof this.dialog.close === 'function') {
         this.dialog.close();
@@ -67,6 +69,15 @@ export class SettingsPanel {
         this.dialog.removeAttribute('open');
       }
     }
+  }
+
+  private clearResetConfirmation(): void {
+    if (!this.confirmResetPending) return;
+    this.confirmResetPending = false;
+    if (this.resetBtnEl) {
+      this.resetBtnEl.textContent = '恢复默认';
+    }
+    this.setFooterStatus('修改即自动保存并实时生效');
   }
 
   public syncThemeAttribute(): void {
@@ -119,7 +130,7 @@ export class SettingsPanel {
 
     dialog.addEventListener('close', () => {
       dialog.returnValue = '';
-      this.confirmResetPending = false;
+      this.clearResetConfirmation();
     });
 
     // Header
@@ -141,9 +152,12 @@ export class SettingsPanel {
     const tabs = document.createElement('div');
     tabs.className = 'rw-tabs';
     tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', '设置分类');
+    tabs.setAttribute('focusgroup', 'tablist nomemory');
 
     const tabEngine = document.createElement('button');
     tabEngine.type = 'button';
+    tabEngine.id = 'rw-tab-engine';
     tabEngine.className = 'rw-tab-btn';
     tabEngine.setAttribute('role', 'tab');
     tabEngine.textContent = '引擎配置项';
@@ -154,12 +168,30 @@ export class SettingsPanel {
 
     const tabGlobal = document.createElement('button');
     tabGlobal.type = 'button';
+    tabGlobal.id = 'rw-tab-global';
     tabGlobal.className = 'rw-tab-btn';
     tabGlobal.setAttribute('role', 'tab');
     tabGlobal.textContent = '全局配置项';
     tabGlobal.addEventListener('click', () => {
       this.activeTab = 'global';
       this.renderBody();
+    });
+
+    tabs.addEventListener('keydown', (e) => {
+      let nextTab: ActiveTab | null = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        nextTab = this.activeTab === 'engine' ? 'global' : 'engine';
+      } else if (e.key === 'Home') {
+        nextTab = 'engine';
+      } else if (e.key === 'End') {
+        nextTab = 'global';
+      }
+      if (!nextTab) return;
+      e.preventDefault();
+      this.activeTab = nextTab;
+      this.renderBody();
+      const targetBtn = nextTab === 'engine' ? tabEngine : tabGlobal;
+      targetBtn.focus();
     });
 
     this.tabEngineBtn = tabEngine;
@@ -178,6 +210,7 @@ export class SettingsPanel {
     // Body
     const body = document.createElement('div');
     body.className = 'rw-body';
+    body.setAttribute('role', 'tabpanel');
     this.bodyEl = body;
 
     // Footer
@@ -247,6 +280,7 @@ export class SettingsPanel {
     resetBtn.type = 'button';
     resetBtn.className = 'rw-btn danger';
     resetBtn.textContent = '恢复默认';
+    this.resetBtnEl = resetBtn;
     resetBtn.addEventListener('click', () => {
       if (!this.confirmResetPending) {
         this.confirmResetPending = true;
@@ -281,11 +315,18 @@ export class SettingsPanel {
   private renderBody(): void {
     if (!this.bodyEl || !this.tabEngineBtn || !this.tabGlobalBtn) return;
 
-    this.tabEngineBtn.setAttribute('aria-selected', String(this.activeTab === 'engine'));
-    this.tabGlobalBtn.setAttribute('aria-selected', String(this.activeTab === 'global'));
+    const isEngine = this.activeTab === 'engine';
+    this.tabEngineBtn.setAttribute('aria-selected', String(isEngine));
+    this.tabEngineBtn.tabIndex = isEngine ? 0 : -1;
+    this.tabEngineBtn.toggleAttribute('focusgroupstart', isEngine);
 
+    this.tabGlobalBtn.setAttribute('aria-selected', String(!isEngine));
+    this.tabGlobalBtn.tabIndex = !isEngine ? 0 : -1;
+    this.tabGlobalBtn.toggleAttribute('focusgroupstart', !isEngine);
+
+    this.bodyEl.setAttribute('aria-labelledby', isEngine ? 'rw-tab-engine' : 'rw-tab-global');
     this.bodyEl.replaceChildren();
-    if (this.activeTab === 'engine') {
+    if (isEngine) {
       if (this.titleEl) {
         this.titleEl.textContent = `${ENGINE_LABELS[this.editingEngineId]}配置项`;
       }
@@ -826,20 +867,31 @@ export class SettingsPanel {
 
     urlRow.append(urlInput, applyUrlBtn, fileInput, uploadBtn, clearBtn);
 
+    let currentOpacity = opacity;
+    let currentBlur = blur;
+
     const opacityRow = document.createElement('label');
     opacityRow.className = 'rw-slider-wrap';
     const opText = document.createElement('span');
     opText.textContent = `卡片不透明度 (${Math.round(opacity * 100)}%)`;
     const opRange = document.createElement('input');
     opRange.type = 'range';
-    opRange.min = '0.5';
+    opRange.min = '0.3';
     opRange.max = '1';
     opRange.step = '0.02';
     opRange.value = String(opacity);
     opRange.addEventListener('input', () => {
-      const v = Number(opRange.value);
-      opText.textContent = `卡片不透明度 (${Math.round(v * 100)}%)`;
-      this.store.updateEngine(engineId, { backgroundOpacity: v });
+      currentOpacity = Number(opRange.value);
+      opText.textContent = `卡片不透明度 (${Math.round(currentOpacity * 100)}%)`;
+      if (this.callbacks.onPreviewBackground) {
+        this.callbacks.onPreviewBackground(currentOpacity, currentBlur);
+      } else {
+        this.store.updateEngine(engineId, { backgroundOpacity: currentOpacity });
+      }
+    });
+    opRange.addEventListener('change', () => {
+      currentOpacity = Number(opRange.value);
+      this.store.updateEngine(engineId, { backgroundOpacity: currentOpacity });
     });
     opacityRow.append(opText, opRange);
 
@@ -854,9 +906,17 @@ export class SettingsPanel {
     blurRange.step = '1';
     blurRange.value = String(blur);
     blurRange.addEventListener('input', () => {
-      const v = Number(blurRange.value);
-      blurText.textContent = `背景模糊 (${v}px)`;
-      this.store.updateEngine(engineId, { backgroundBlur: v });
+      currentBlur = Number(blurRange.value);
+      blurText.textContent = `背景模糊 (${currentBlur}px)`;
+      if (this.callbacks.onPreviewBackground) {
+        this.callbacks.onPreviewBackground(currentOpacity, currentBlur);
+      } else {
+        this.store.updateEngine(engineId, { backgroundBlur: currentBlur });
+      }
+    });
+    blurRange.addEventListener('change', () => {
+      currentBlur = Number(blurRange.value);
+      this.store.updateEngine(engineId, { backgroundBlur: currentBlur });
     });
     blurRow.append(blurText, blurRange);
 

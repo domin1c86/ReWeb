@@ -41,6 +41,7 @@ function buildUserscriptBanner(version: string): string {
     '// @grant        GM_setValue',
     '// @grant        GM_deleteValue',
     '// @grant        GM_addValueChangeListener',
+    '// @grant        GM_removeValueChangeListener',
     '// @grant        GM_registerMenuCommand',
     '// @grant        GM_xmlhttpRequest',
     '// @grant        GM_addStyle',

@@ -149,6 +149,7 @@ export function getPanelStyles(): string {
     }
 
     .rw-tab-btn {
+      position: relative;
       border: 1px solid var(--rw-border);
       background: var(--rw-surface-alt);
       color: var(--rw-muted);
@@ -164,6 +165,13 @@ export function getPanelStyles(): string {
       background: var(--rw-primary);
       border-color: var(--rw-primary);
       color: #ffffff;
+    }
+
+    .rw-tab-btn[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 8px 2px;
+      border-block-end: 2px solid currentColor;
     }
 
     .rw-close-btn {

@@ -10,6 +10,7 @@ import { ThemeManager } from './features/themeManager';
 import { ConfigStore } from './storage/store';
 import { FloatingTrigger } from './ui/floatingTrigger';
 import { SettingsPanel } from './ui/settingsPanel';
+import { removeElementById } from './utils/dom';
 import { logger } from './utils/logger';
 
 class ReWebController {
@@ -31,6 +32,9 @@ class ReWebController {
     this.panel = new SettingsPanel(this.store, {
       getActiveEngineId: () => this.activeAdapter?.id ?? 'baidu',
       getBlockedCount: () => this.blockedCount,
+      onPreviewBackground: (opacity, blur) => {
+        this.themeManager.previewBackgroundMetrics(opacity, blur);
+      },
     });
 
     this.store.subscribe(() => {
@@ -68,6 +72,18 @@ class ReWebController {
     applyAdBlockerCss(this.activeAdapter, globalCfg.removeAds);
     this.themeManager.applyTheme(this.activeAdapter, engineCfg, globalCfg);
     applyLayoutCss(this.activeAdapter, engineCfg, globalCfg);
+    void this.themeManager.applyCustomLess(this.activeAdapter.id, engineCfg, globalCfg);
+  }
+
+  private teardownActiveEffects(): void {
+    removeElementById('reweb-adblocker-style');
+    removeElementById('reweb-layout-style');
+    this.themeManager.teardown();
+    this.redirectResolver.disconnect();
+    this.autoPager.reset();
+    this.trigger.unmount();
+    this.panel.close();
+    this.blockedCount = 0;
   }
 
   private syncForCurrentUrl(): void {
@@ -85,8 +101,7 @@ class ReWebController {
     if (!this.activeAdapter) {
       this.observer?.disconnect();
       this.observer = null;
-      this.trigger.unmount();
-      this.autoPager.teardown();
+      this.teardownActiveEffects();
       return;
     }
 
@@ -108,24 +123,31 @@ class ReWebController {
     applyAdBlockerCss(this.activeAdapter, globalCfg.removeAds);
     this.themeManager.applyTheme(this.activeAdapter, engineCfg, globalCfg);
     applyLayoutCss(this.activeAdapter, engineCfg, globalCfg);
-    void this.themeManager.applyCustomLess(engineCfg, globalCfg);
+    void this.themeManager.applyCustomLess(this.activeAdapter.id, engineCfg, globalCfg);
 
-    const { container, items } = applyLayoutDom(document, this.activeAdapter, engineCfg);
+    const { container, items, roles } = applyLayoutDom(document, this.activeAdapter, engineCfg);
 
-    tagAdItems(this.activeAdapter, items, globalCfg.removeAds);
+    tagAdItems(this.activeAdapter, items, globalCfg.removeAds, roles);
+    this.redirectResolver.resolveBatch(
+      this.activeAdapter,
+      items,
+      globalCfg.resolveRedirects,
+      () => this.scheduleRefresh()
+    );
+
     this.blockedCount = applySiteBlocker(
       this.activeAdapter,
       items,
       globalCfg.blockerEnabled,
-      globalCfg.blockerRules
+      globalCfg.blockerRules,
+      roles
     );
-
-    this.redirectResolver.resolveBatch(this.activeAdapter, items, globalCfg.resolveRedirects);
 
     applyFaviconAndNumbering(this.activeAdapter, items, {
       enableFavicon: globalCfg.enableFavicon,
       enableNumbering: globalCfg.enableNumbering,
       blockerEnabled: globalCfg.blockerEnabled,
+      roles,
       onBlockDomain: (domain) => {
         const current = this.store.getGlobal().blockerRules;
         if (!current.includes(domain)) {
@@ -162,17 +184,25 @@ class ReWebController {
 
       const relevant = mutations.some((m) => {
         const target = m.target as HTMLElement | null;
-        if (!target) return false;
-        if (
-          target.id === 'reweb-settings-host' ||
-          target.id === 'reweb-trigger-host' ||
-          target.tagName === 'STYLE' ||
-          target.classList?.contains('reweb-favicon') ||
-          target.classList?.contains('reweb-result-num')
-        ) {
+        if (!target || m.addedNodes.length === 0) return false;
+        if (target.closest?.('#reweb-settings-host, #reweb-trigger-host') || target.tagName === 'STYLE') {
           return false;
         }
-        return m.addedNodes.length > 0;
+        return Array.from(m.addedNodes).some((node) => {
+          if (!(node instanceof HTMLElement)) return false;
+          if (node.id === 'reweb-settings-host' || node.id === 'reweb-trigger-host') return false;
+          if (node.tagName === 'STYLE' && node.id.startsWith('reweb-')) return false;
+          if (
+            node.classList.contains('reweb-favicon') ||
+            node.classList.contains('reweb-result-num') ||
+            node.classList.contains('reweb-block-btn') ||
+            node.classList.contains('reweb-ai-badge') ||
+            node.classList.contains('reweb-autopager-sentinel')
+          ) {
+            return false;
+          }
+          return true;
+        });
       });
 
       if (relevant) {

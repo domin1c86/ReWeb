@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ENGINE_CAPABILITIES, ENGINE_ORDER, createDefaultConfig } from '../src/storage/defaults';
 import { ConfigStore, normalizeConfig } from '../src/storage/store';
 
@@ -68,5 +68,48 @@ describe('ConfigStore & defaults', () => {
     expect(normalized.engines.baidu.layoutMode).toBe('double-center');
     expect(normalized.engines.baidu.backgroundOpacity).toBe(1);
     expect(normalized.engines.baidu.backgroundBlur).toBe(0);
+  });
+
+  it('does not crash on localStorage QuotaExceededError during persist and unregisters GM listener on destroy', () => {
+    const store = new ConfigStore();
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+
+    try {
+      expect(() => store.updateGlobal({ darkMode: true })).not.toThrow();
+      expect(store.getGlobal().darkMode).toBe(true);
+    } finally {
+      setItemSpy.mockRestore();
+      store.destroy();
+    }
+
+    const g = globalThis as unknown as {
+      GM_getValue?: unknown;
+      GM_setValue?: unknown;
+      GM_addValueChangeListener?: unknown;
+      GM_removeValueChangeListener?: unknown;
+    };
+    const prevGet = g.GM_getValue;
+    const prevSet = g.GM_setValue;
+    const prevAdd = g.GM_addValueChangeListener;
+    const prevRem = g.GM_removeValueChangeListener;
+    const removeSpy = vi.fn();
+
+    g.GM_getValue = () => null;
+    g.GM_setValue = () => {};
+    g.GM_addValueChangeListener = () => 42;
+    g.GM_removeValueChangeListener = removeSpy;
+
+    try {
+      const gmStore = new ConfigStore();
+      gmStore.destroy();
+      expect(removeSpy).toHaveBeenCalledWith(42);
+    } finally {
+      g.GM_getValue = prevGet;
+      g.GM_setValue = prevSet;
+      g.GM_addValueChangeListener = prevAdd;
+      g.GM_removeValueChangeListener = prevRem;
+    }
   });
 });
