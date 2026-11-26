@@ -1,4 +1,5 @@
 import { getCenteredHeaderCss } from './searchHeader';
+import { getResultColumnCss } from './resultColumns';
 import type { EngineAdapter, ResultItemRole } from '../engines/base';
 import type { EngineConfig, GlobalConfig, LayoutMode } from '../types/config';
 import { removeElementById, upsertStyleElement } from '../utils/dom';
@@ -61,6 +62,7 @@ export function applyLayoutCss(
 
     ${sidebarHideCss}
     ${engineResetCss}
+    ${getResultColumnCss(adapter.id, sidebarSelectors, globalCfg.showRightSidebar)}
     ${metrics.centered ? getCenteredHeaderCss(adapter.id) : ''}
 
     [data-reweb-grid="1"] {

@@ -130,6 +130,17 @@ describe('Engine adapters & AI full-width pinning', () => {
     expect(getComputedStyle(document.getElementById('rcnt')!).display).toBe('grid');
   });
 
+  it('places Google filter and entity headers above results through a flattened wrapper', () => {
+    document.body.innerHTML = `<div id="rcnt"><div style="display:contents">
+      <header>Filters</header><section>Entity</section><div id="center_col"></div>
+    </div></div>`;
+    applyLayoutCss(new GoogleAdapter(), createDefaultEngineConfig('google'), createDefaultGlobalConfig());
+    for (const selector of ['header', 'section']) {
+      expect(getComputedStyle(document.querySelector(selector)!).gridColumn).toBe('1 / -1');
+    }
+    expect(getComputedStyle(document.getElementById('center_col')!).gridColumn).toBe('1');
+  });
+
   it('pins an internal Google overview after other headings and clears a stale badge', () => {
     document.body.innerHTML = `
       <div id="rso"><div>Result</div><div class="ULSxyf">
@@ -230,9 +241,9 @@ describe('Engine adapters & AI full-width pinning', () => {
     document.body.innerHTML = '<div id="container" class="sam_newgrid"><div id="content_left"></div><div></div></div>';
     const global = createDefaultGlobalConfig();
     applyLayoutCss(adapter, cfg, { ...global, showRightSidebar: false });
-    expect(getComputedStyle(document.getElementById('container')!).display).toBe('block');
+    expect(getComputedStyle(document.getElementById('container')!).display).toBe('grid');
     applyLayoutCss(adapter, cfg, { ...global, showRightSidebar: true });
-    expect(getComputedStyle(document.getElementById('container')!).display).toBe('flex');
+    expect(getComputedStyle(document.getElementById('container')!).display).toBe('grid');
   });
 
   it('lays out each native Sogou results page and restores each on disable', () => {
