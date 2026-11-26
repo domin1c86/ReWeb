@@ -1,4 +1,4 @@
-import type { EngineAdapter } from '../engines/base';
+import { type EngineAdapter, type ResultItemRole, resolveEffectiveTargetUrl } from '../engines/base';
 import { createSvgIcon, getHostname } from '../utils/dom';
 
 const NATIVE_FAVICON_SELECTORS = [
@@ -11,13 +11,14 @@ const NATIVE_FAVICON_SELECTORS = [
   '[data-testid="result-extras-url-link"] img',
 ].join(', ');
 
-function createFallbackGlobeBadge(): SVGSVGElement {
+function createFallbackGlobeBadge(domain: string): SVGSVGElement {
   const svg = createSvgIcon('0 0 24 24', [
     'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z',
     'M2 12h20',
     'M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z',
   ]);
   svg.classList.add('reweb-favicon');
+  svg.dataset.rewebDomain = domain;
   return svg;
 }
 
@@ -29,6 +30,7 @@ export function applyFaviconAndNumbering(
     enableNumbering: boolean;
     blockerEnabled: boolean;
     onBlockDomain?: (domain: string) => void;
+    roles?: ReadonlyMap<HTMLElement, ResultItemRole>;
   }
 ): void {
   let visibleIndex = 0;
@@ -36,7 +38,7 @@ export function applyFaviconAndNumbering(
   for (const el of items) {
     const isHidden =
       el.dataset.rewebHidden === 'ad' || el.dataset.rewebHidden === 'blocked';
-    const role = el.dataset.rewebRole ?? adapter.classifyItem(el);
+    const role = options.roles?.get(el) ?? el.dataset.rewebRole ?? adapter.classifyItem(el);
 
     // Clean up existing numbering badge if disabled or hidden
     const existingNum = el.querySelector<HTMLElement>(':scope .reweb-result-num');
@@ -44,16 +46,34 @@ export function applyFaviconAndNumbering(
       existingNum?.remove();
     }
 
-    // Clean up existing favicon if disabled
-    const existingFav = el.querySelector<HTMLElement>(':scope .reweb-favicon');
-    if (!options.enableFavicon) {
-      existingFav?.remove();
+    const effectiveUrl = isHidden ? '' : resolveEffectiveTargetUrl(adapter, el);
+    const hostname = effectiveUrl ? getHostname(effectiveUrl) : '';
+
+    // Clean up existing favicon if disabled, hidden, or resolved domain changed
+    let existingFav = el.querySelector<HTMLElement>(':scope .reweb-favicon');
+    if (
+      existingFav &&
+      (!options.enableFavicon ||
+        isHidden ||
+        !hostname ||
+        (existingFav.dataset.rewebDomain && existingFav.dataset.rewebDomain !== hostname))
+    ) {
+      existingFav.remove();
+      existingFav = null;
     }
 
-    // Clean up block button if blocker disabled
-    const existingBlockBtn = el.querySelector<HTMLElement>(':scope > .reweb-block-btn');
-    if (!options.blockerEnabled || isHidden || (role !== 'organic' && role !== 'widget')) {
-      existingBlockBtn?.remove();
+    // Clean up block button if disabled, hidden, or resolved domain changed
+    let existingBlockBtn = el.querySelector<HTMLElement>(':scope > .reweb-block-btn');
+    if (
+      existingBlockBtn &&
+      (!options.blockerEnabled ||
+        isHidden ||
+        (role !== 'organic' && role !== 'widget') ||
+        !hostname ||
+        (existingBlockBtn.dataset.rewebDomain && existingBlockBtn.dataset.rewebDomain !== hostname))
+    ) {
+      existingBlockBtn.remove();
+      existingBlockBtn = null;
     }
 
     if (isHidden) continue;
@@ -67,7 +87,7 @@ export function applyFaviconAndNumbering(
       const numBadge = existingNum ?? document.createElement('span');
       numBadge.className = 'reweb-result-num';
       numBadge.textContent = String(visibleIndex);
-      if (!existingNum) {
+      if (!existingNum || existingNum.parentElement !== titleHost) {
         titleHost.prepend(numBadge);
       }
     }
@@ -75,58 +95,54 @@ export function applyFaviconAndNumbering(
     if (
       options.enableFavicon &&
       (role === 'organic' || role === 'widget') &&
-      primaryLink &&
+      hostname &&
       titleHost &&
       !existingFav &&
       !el.querySelector(NATIVE_FAVICON_SELECTORS)
     ) {
-      const hostname = getHostname(primaryLink.href);
-      if (hostname) {
-        const img = document.createElement('img');
-        img.className = 'reweb-favicon';
-        img.alt = '';
-        img.loading = 'lazy';
-        img.decoding = 'async';
-        img.src = `https://${hostname}/favicon.ico`;
-        img.addEventListener(
-          'error',
-          () => {
-            if (img.parentNode) {
-              img.replaceWith(createFallbackGlobeBadge());
-            }
-          },
-          { once: true }
-        );
-        const currentNum = el.querySelector<HTMLElement>(':scope .reweb-result-num');
-        if (currentNum && currentNum.parentElement === titleHost) {
-          currentNum.after(img);
-        } else {
-          titleHost.prepend(img);
-        }
+      const img = document.createElement('img');
+      img.className = 'reweb-favicon';
+      img.dataset.rewebDomain = hostname;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.src = `https://${hostname}/favicon.ico`;
+      img.addEventListener(
+        'error',
+        () => {
+          if (img.parentNode) {
+            img.replaceWith(createFallbackGlobeBadge(hostname));
+          }
+        },
+        { once: true }
+      );
+      const currentNum = el.querySelector<HTMLElement>(':scope .reweb-result-num');
+      if (currentNum && currentNum.parentElement === titleHost) {
+        currentNum.after(img);
+      } else {
+        titleHost.prepend(img);
       }
     }
 
     if (
       options.blockerEnabled &&
       (role === 'organic' || role === 'widget') &&
-      primaryLink &&
+      hostname &&
       !existingBlockBtn &&
       options.onBlockDomain
     ) {
-      const domain = getHostname(primaryLink.href);
-      if (domain) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'reweb-block-btn';
-        btn.textContent = `屏蔽 ${domain}`;
-        btn.setAttribute('aria-label', `将域名 ${domain} 加入黑名单`);
-        btn.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          options.onBlockDomain?.(domain);
-        });
-        el.appendChild(btn);
-      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'reweb-block-btn';
+      btn.dataset.rewebDomain = hostname;
+      btn.textContent = `屏蔽 ${hostname}`;
+      btn.setAttribute('aria-label', `将域名 ${hostname} 加入黑名单`);
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        options.onBlockDomain?.(hostname);
+      });
+      el.appendChild(btn);
     }
   }
 }

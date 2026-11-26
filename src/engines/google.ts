@@ -4,6 +4,7 @@ import {
   type ResultItemRole,
   findFirstExternalLink,
   hasStandaloneAdBadge,
+  isRewebInternalElement,
   safeUrl,
 } from './base';
 
@@ -26,8 +27,8 @@ export class GoogleAdapter implements EngineAdapter {
     const tbm = url.searchParams.get('tbm');
     const udm = url.searchParams.get('udm');
     if (tbm && tbm !== 'nws') return false;
-    if (udm === '2' || udm === '28') return false;
-    return url.searchParams.has('q') || url.searchParams.has('udm');
+    if (udm === '2' || udm === '28' || udm === '50') return false;
+    return Boolean(url.searchParams.get('q')?.trim());
   }
 
   public getLayoutRoot(doc: Document): HTMLElement | null {
@@ -40,13 +41,24 @@ export class GoogleAdapter implements EngineAdapter {
 
   public getResultItems(container: HTMLElement): HTMLElement[] {
     const items: HTMLElement[] = [];
+    const isSkippableTag = (el: HTMLElement): boolean =>
+      el.tagName === 'STYLE' ||
+      el.tagName === 'SCRIPT' ||
+      el.tagName === 'NOSCRIPT' ||
+      el.tagName === 'TEMPLATE';
+
     for (const child of Array.from(container.children)) {
       if (!(child instanceof HTMLElement)) continue;
-      if (child.tagName === 'STYLE' || child.tagName === 'SCRIPT') continue;
-      // Flatten Google's grouping wrapper (.hlcw0c) when it contains multiple .MjjYud / .g blocks
-      if (child.classList.contains('hlcw0c') && child.children.length > 1) {
+      if (isSkippableTag(child) || isRewebInternalElement(child)) continue;
+      // Flatten Google's grouping wrapper (.hlcw0c) even with a single child so #rso .hlcw0c { display: contents } does not break card boxes
+      if (child.classList.contains('hlcw0c') && child.children.length >= 1) {
         for (const nested of Array.from(child.children)) {
-          if (nested instanceof HTMLElement && nested.textContent?.trim()) {
+          if (
+            nested instanceof HTMLElement &&
+            !isSkippableTag(nested) &&
+            !isRewebInternalElement(nested) &&
+            (nested.textContent?.trim() || nested.querySelector('img'))
+          ) {
             items.push(nested);
           }
         }

@@ -2,6 +2,7 @@ import type { EngineConfig, GlobalConfig } from '../types/config';
 import {
   type EngineAdapter,
   type ResultItemRole,
+  collectResultChildren,
   findFirstExternalLink,
   hasStandaloneAdBadge,
   safeUrl,
@@ -35,11 +36,7 @@ export class DuckDuckGoAdapter implements EngineAdapter {
   }
 
   public getResultItems(container: HTMLElement): HTMLElement[] {
-    return Array.from(container.children).filter((child): child is HTMLElement => {
-      if (!(child instanceof HTMLElement)) return false;
-      if (child.tagName === 'SCRIPT' || child.tagName === 'STYLE') return false;
-      return Boolean(child.textContent?.trim() || child.querySelector('img'));
-    });
+    return collectResultChildren(container);
   }
 
   public findExternalAiElements(doc: Document, container: HTMLElement): HTMLElement[] {
@@ -48,10 +45,12 @@ export class DuckDuckGoAdapter implements EngineAdapter {
       '[data-area="duckassist"]',
       '.module--duckassist',
     ];
+    const seen = new Set<HTMLElement>();
     const found: HTMLElement[] = [];
     for (const sel of selectors) {
       const el = doc.querySelector<HTMLElement>(sel);
-      if (el && !container.contains(el)) {
+      if (el && !container.contains(el) && !seen.has(el)) {
+        seen.add(el);
         found.push(el);
       }
     }
@@ -135,6 +134,7 @@ export class DuckDuckGoAdapter implements EngineAdapter {
     if (!engineCfg.layoutEnabled || engineCfg.layoutMode === 'original') return '';
     return `
       [data-area="mainline"],
+      section[data-testid="mainline"],
       .results--main,
       #links_wrapper {
         width: 100% !important;

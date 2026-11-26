@@ -1,4 +1,4 @@
-import type { EngineAdapter } from '../engines/base';
+import type { EngineAdapter, ResultItemRole } from '../engines/base';
 import type { EngineConfig, GlobalConfig, LayoutMode } from '../types/config';
 import { removeElementById, upsertStyleElement } from '../utils/dom';
 import { logger } from '../utils/logger';
@@ -38,9 +38,12 @@ export function applyLayoutCss(
     `
       : '';
 
+  const engineResetCss = adapter.getEngineResetCss(engineCfg, globalCfg);
+
   if (!engineCfg.layoutEnabled || engineCfg.layoutMode === 'original') {
-    if (sidebarHideCss) {
-      upsertStyleElement(LAYOUT_STYLE_ID, sidebarHideCss);
+    const combinedOriginalCss = [sidebarHideCss, engineResetCss].filter(Boolean).join('\n');
+    if (combinedOriginalCss) {
+      upsertStyleElement(LAYOUT_STYLE_ID, combinedOriginalCss);
     } else {
       removeElementById(LAYOUT_STYLE_ID);
     }
@@ -48,7 +51,6 @@ export function applyLayoutCss(
   }
 
   const metrics = getLayoutMetrics(engineCfg.layoutMode);
-  const engineResetCss = adapter.getEngineResetCss(engineCfg, globalCfg);
 
   const css = `
     :root {
@@ -130,18 +132,22 @@ export function applyLayoutCss(
 
     [data-reweb-role="ai"],
     [data-reweb-ai-banner="1"] {
+      background: var(--reweb-ai-bg, linear-gradient(135deg, #f0f6ff 0%, #ffffff 100%)) !important;
+      border: 1px solid var(--reweb-ai-border, #bfdbfe) !important;
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.07) !important;
+      box-sizing: border-box !important;
+      min-width: 0 !important;
+    }
+
+    [data-reweb-ai-pinned="1"],
+    [data-reweb-ai-banner="1"] {
       grid-column: 1 / -1 !important;
       width: 100% !important;
       max-width: var(--reweb-max-width, 1320px) !important;
       ${metrics.centered ? 'margin-inline: auto !important;' : ''}
-      background: var(--reweb-ai-bg, linear-gradient(135deg, #f0f6ff 0%, #ffffff 100%)) !important;
-      border: 1px solid var(--reweb-ai-border, #bfdbfe) !important;
       border-radius: 14px !important;
       padding: 18px 22px !important;
       margin-bottom: 16px !important;
-      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.07) !important;
-      box-sizing: border-box !important;
-      min-width: 0 !important;
     }
 
     [data-reweb-role="pagination"],
@@ -244,13 +250,19 @@ export function applyLayoutDom(
   doc: Document,
   adapter: EngineAdapter,
   engineCfg: EngineConfig
-): { container: HTMLElement | null; items: HTMLElement[] } {
+): { container: HTMLElement | null; items: HTMLElement[]; roles: Map<HTMLElement, ResultItemRole> } {
   const container = adapter.getResultsContainer(doc);
+  const roles = new Map<HTMLElement, ResultItemRole>();
   if (!container) {
-    return { container: null, items: [] };
+    return { container: null, items: [], roles };
   }
 
   const items = adapter.getResultItems(container);
+  for (const item of items) {
+    if (item.classList.contains('reweb-page-divider')) continue;
+    roles.set(item, adapter.classifyItem(item));
+  }
+
   const layoutActive = engineCfg.layoutEnabled && engineCfg.layoutMode !== 'original';
 
   if (!layoutActive) {
@@ -258,11 +270,13 @@ export function applyLayoutDom(
     for (const item of items) {
       delete item.dataset.rewebCard;
       delete item.dataset.rewebRole;
+      delete item.dataset.rewebAiPinned;
     }
     doc.querySelectorAll<HTMLElement>('[data-reweb-ai-banner]').forEach((el) => {
       delete el.dataset.rewebAiBanner;
     });
-    return { container, items };
+    doc.querySelectorAll('.reweb-ai-badge').forEach((badge) => badge.remove());
+    return { container, items, roles };
   }
 
   container.dataset.rewebGrid = '1';
@@ -270,22 +284,31 @@ export function applyLayoutDom(
   const aiNodesInside: HTMLElement[] = [];
 
   for (const item of items) {
-    if (item.classList.contains('reweb-page-divider')) continue;
-    const role = adapter.classifyItem(item);
+    const role = roles.get(item);
+    if (!role) continue;
 
     if (role === 'pagination') {
       item.dataset.rewebRole = 'pagination';
       delete item.dataset.rewebCard;
+      delete item.dataset.rewebAiPinned;
       continue;
     }
 
     if (role === 'ai') {
       item.dataset.rewebRole = 'ai';
-      delete item.dataset.rewebCard;
-      aiNodesInside.push(item);
+      if (engineCfg.pinAiFullWidth) {
+        item.dataset.rewebAiPinned = '1';
+        delete item.dataset.rewebCard;
+        aiNodesInside.push(item);
+      } else {
+        delete item.dataset.rewebAiPinned;
+        item.dataset.rewebCard = '1';
+        item.querySelector(':scope > .reweb-ai-badge')?.remove();
+      }
       continue;
     }
 
+    delete item.dataset.rewebAiPinned;
     if (role === 'organic' || role === 'widget') {
       item.dataset.rewebCard = '1';
       item.dataset.rewebRole = role;
@@ -299,25 +322,30 @@ export function applyLayoutDom(
   // Handle AI blocks located outside the main results container (e.g., Google #m-x-content)
   const externalAi = adapter.findExternalAiElements?.(doc, container) ?? [];
   for (const extAi of externalAi) {
-    extAi.dataset.rewebAiBanner = '1';
     if (engineCfg.pinAiFullWidth) {
+      extAi.dataset.rewebAiBanner = '1';
       ensureAiBadge(extAi);
+    } else {
+      delete extAi.dataset.rewebAiBanner;
+      extAi.querySelector(':scope > .reweb-ai-badge')?.remove();
     }
   }
 
-  // Pin internal AI cards at the very top spanning all columns when enabled
+  // Pin internal AI cards at the very top spanning all columns when enabled (cursor preserves order with 0 DOM churn on repeat passes)
   if (engineCfg.pinAiFullWidth && aiNodesInside.length > 0) {
-    for (let i = aiNodesInside.length - 1; i >= 0; i--) {
-      const aiEl = aiNodesInside[i];
+    let cursor: Element | null = container.firstElementChild;
+    for (const aiEl of aiNodesInside) {
       ensureAiBadge(aiEl);
-      if (container.firstElementChild !== aiEl) {
-        container.prepend(aiEl);
+      if (cursor === aiEl) {
+        cursor = cursor.nextElementSibling;
+      } else {
+        container.insertBefore(aiEl, cursor);
         logger.debug('LayoutEngine', 'Pinned AI block to top full-width slot');
       }
     }
   }
 
-  return { container, items };
+  return { container, items, roles };
 }
 
 function ensureAiBadge(aiContainer: HTMLElement): void {

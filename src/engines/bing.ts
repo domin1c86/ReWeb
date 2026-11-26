@@ -2,6 +2,7 @@ import type { EngineConfig, GlobalConfig } from '../types/config';
 import {
   type EngineAdapter,
   type ResultItemRole,
+  collectResultChildren,
   decodeBase64UrlUtf8,
   findFirstExternalLink,
   hasStandaloneAdBadge,
@@ -26,11 +27,7 @@ export class BingAdapter implements EngineAdapter {
   }
 
   public getResultItems(container: HTMLElement): HTMLElement[] {
-    return Array.from(container.children).filter((child): child is HTMLElement => {
-      if (!(child instanceof HTMLElement)) return false;
-      if (child.tagName === 'SCRIPT' || child.tagName === 'STYLE') return false;
-      return Boolean(child.textContent?.trim() || child.querySelector('img'));
-    });
+    return collectResultChildren(container);
   }
 
   public classifyItem(el: HTMLElement): ResultItemRole {

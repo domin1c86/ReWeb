@@ -2,6 +2,7 @@ import type { EngineConfig, GlobalConfig } from '../types/config';
 import {
   type EngineAdapter,
   type ResultItemRole,
+  collectResultChildren,
   findFirstExternalLink,
   hasStandaloneAdBadge,
   safeUrl,
@@ -13,7 +14,15 @@ export class SogouAdapter implements EngineAdapter {
 
   public isSearchPage(url: URL): boolean {
     if (url.hostname !== 'www.sogou.com') return false;
-    if (url.pathname !== '/web' && url.pathname !== '/sogou' && url.pathname !== '/tx') return false;
+    if (
+      url.pathname !== '/web' &&
+      url.pathname !== '/sogou' &&
+      url.pathname !== '/tx' &&
+      url.pathname !== '/sohu' &&
+      url.pathname !== '/sie'
+    ) {
+      return false;
+    }
     return url.searchParams.has('query');
   }
 
@@ -26,11 +35,7 @@ export class SogouAdapter implements EngineAdapter {
   }
 
   public getResultItems(container: HTMLElement): HTMLElement[] {
-    return Array.from(container.children).filter((child): child is HTMLElement => {
-      if (!(child instanceof HTMLElement)) return false;
-      if (child.tagName === 'SCRIPT' || child.tagName === 'STYLE') return false;
-      return Boolean(child.textContent?.trim() || child.querySelector('img'));
-    });
+    return collectResultChildren(container);
   }
 
   public classifyItem(el: HTMLElement): ResultItemRole {

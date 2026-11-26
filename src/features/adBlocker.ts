@@ -1,4 +1,4 @@
-import type { EngineAdapter } from '../engines/base';
+import type { EngineAdapter, ResultItemRole } from '../engines/base';
 import { removeElementById, upsertStyleElement } from '../utils/dom';
 import { logger } from '../utils/logger';
 
@@ -29,11 +29,12 @@ export function applyAdBlockerCss(adapter: EngineAdapter, enabled: boolean): voi
 export function tagAdItems(
   adapter: EngineAdapter,
   items: HTMLElement[],
-  enabled: boolean
+  enabled: boolean,
+  roles?: ReadonlyMap<HTMLElement, ResultItemRole>
 ): number {
   let hiddenCount = 0;
   for (const el of items) {
-    const role = adapter.classifyItem(el);
+    const role = roles?.get(el) ?? adapter.classifyItem(el);
     if (role === 'ad') {
       if (enabled) {
         el.dataset.rewebHidden = 'ad';

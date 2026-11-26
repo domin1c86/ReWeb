@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BaiduAdapter } from '../src/engines/baidu';
 import { BingAdapter } from '../src/engines/bing';
 import { DuckDuckGoAdapter } from '../src/engines/duckduckgo';
@@ -7,17 +7,19 @@ import { detectEngineByUrl } from '../src/engines/registry';
 import { SoAdapter } from '../src/engines/so';
 import { SogouAdapter } from '../src/engines/sogou';
 import { tagAdItems } from '../src/features/adBlocker';
-import { applyLayoutDom } from '../src/features/layoutEngine';
-import { createDefaultEngineConfig } from '../src/storage/defaults';
+import { applyLayoutCss, applyLayoutDom } from '../src/features/layoutEngine';
+import { createDefaultEngineConfig, createDefaultGlobalConfig } from '../src/storage/defaults';
 
 describe('Engine adapters & AI full-width pinning', () => {
   it('detects all 6 supported search engines accurately while ignoring homepages', () => {
     expect(detectEngineByUrl('https://www.google.com/search?q=TAM')?.id).toBe('google');
     expect(detectEngineByUrl('https://www.google.com/search?q=TAM&udm=2')).toBeNull();
+    expect(detectEngineByUrl('https://www.google.com/search?q=TAM&udm=50')).toBeNull();
     expect(detectEngineByUrl('https://cn.bing.com/search?q=TAM')?.id).toBe('bing');
     expect(detectEngineByUrl('https://www.baidu.com/s?wd=TAM')?.id).toBe('baidu');
     expect(detectEngineByUrl('https://www.baidu.com/')).toBeNull();
     expect(detectEngineByUrl('https://www.sogou.com/web?query=TAM')?.id).toBe('sogou');
+    expect(detectEngineByUrl('https://www.sogou.com/sohu?query=TAM')?.id).toBe('sogou');
     expect(detectEngineByUrl('https://www.so.com/s?q=TAM')?.id).toBe('so');
     expect(detectEngineByUrl('https://duckduckgo.com/?q=TAM')?.id).toBe('duckduckgo');
   });
@@ -118,5 +120,60 @@ describe('Engine adapters & AI full-width pinning', () => {
     `;
     const ddgRes = applyLayoutDom(document, ddg, createDefaultEngineConfig('duckduckgo'));
     expect((ddgRes.container?.firstElementChild as HTMLElement)?.dataset.rewebRole).toBe('ai');
+  });
+
+  it('pins 2+ AI blocks idempotently without moving DOM nodes on repeat passes and respects pinAiFullWidth=false', () => {
+    document.body.innerHTML = `
+      <div id="container">
+        <div id="content_left">
+          <div class="result c-container" id="org1"><a href="https://example.com/1"><h3>Org 1</h3></a></div>
+          <div class="result-op c-container" id="ai1" tpl="wenda_generate"><h3>AI智能回答</h3></div>
+          <div class="result-op c-container" id="ai2" data-module="ai"><h3>AI 回答 2</h3></div>
+        </div>
+      </div>
+    `;
+    const baidu = new BaiduAdapter();
+    const cfg = createDefaultEngineConfig('baidu');
+    const left = document.getElementById('content_left')!;
+
+    applyLayoutDom(document, baidu, cfg);
+    expect(Array.from(left.children).map((el) => el.id)).toEqual(['ai1', 'ai2', 'org1']);
+    expect(document.getElementById('ai1')?.dataset.rewebAiPinned).toBe('1');
+    expect(document.getElementById('ai2')?.dataset.rewebAiPinned).toBe('1');
+
+    const insertSpy = vi.spyOn(left, 'insertBefore');
+    applyLayoutDom(document, baidu, cfg);
+    expect(insertSpy).not.toHaveBeenCalled();
+
+    // Disabling pinAiFullWidth removes pinned attribute & badge while keeping card styling
+    applyLayoutDom(document, baidu, { ...cfg, pinAiFullWidth: false });
+    expect(document.getElementById('ai1')?.dataset.rewebAiPinned).toBeUndefined();
+    expect(document.getElementById('ai1')?.dataset.rewebCard).toBe('1');
+    expect(document.getElementById('ai1')?.querySelector('.reweb-ai-badge')).toBeNull();
+  });
+
+  it('applies Baidu liteStyle in original layout mode and flattens single-child Google .hlcw0c', () => {
+    document.head.innerHTML = '';
+    const baidu = new BaiduAdapter();
+    const baiduCfg = {
+      ...createDefaultEngineConfig('baidu'),
+      layoutMode: 'original' as const,
+      liteStyle: true,
+    };
+    applyLayoutCss(baidu, baiduCfg, createDefaultGlobalConfig());
+    const layoutStyle = document.getElementById('reweb-layout-style');
+    expect(layoutStyle?.textContent).toContain('.head_nums_cont_outer');
+
+    document.body.innerHTML = `
+      <div id="rso">
+        <div class="hlcw0c"><div class="MjjYud"><a href="https://single.example"><h3>Single</h3></a></div></div>
+      </div>
+    `;
+    const google = new GoogleAdapter();
+    const { items } = applyLayoutDom(document, google, createDefaultEngineConfig('google'));
+    expect(items.length).toBe(1);
+    expect(items[0].classList.contains('MjjYud')).toBe(true);
+    expect(items[0].dataset.rewebCard).toBe('1');
+    expect(document.querySelector<HTMLElement>('.hlcw0c')?.dataset.rewebCard).toBeUndefined();
   });
 });

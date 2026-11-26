@@ -71,6 +71,66 @@ export function hasStandaloneAdBadge(el: HTMLElement, labels: string[]): boolean
   return false;
 }
 
+export function isRewebInternalElement(el: Element): boolean {
+  return (
+    el.classList.contains('reweb-page-divider') ||
+    el.classList.contains('reweb-autopager-sentinel') ||
+    el.id === 'reweb-settings-host' ||
+    el.id === 'reweb-trigger-host'
+  );
+}
+
+export function collectResultChildren(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.children).filter((child): child is HTMLElement => {
+    if (!(child instanceof HTMLElement)) return false;
+    if (
+      child.tagName === 'SCRIPT' ||
+      child.tagName === 'STYLE' ||
+      child.tagName === 'NOSCRIPT' ||
+      child.tagName === 'TEMPLATE'
+    ) {
+      return false;
+    }
+    if (isRewebInternalElement(child)) return false;
+    return Boolean(child.textContent?.trim() || child.querySelector('img'));
+  });
+}
+
+function isDirectHttpUrl(raw: string | null | undefined, adapter: EngineAdapter): raw is string {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
+  if (!safeUrl(trimmed)) return false;
+  return !adapter.isOpaqueRedirectUrl(trimmed);
+}
+
+export function resolveEffectiveTargetUrl(adapter: EngineAdapter, el: HTMLElement): string {
+  const muAttr = el.getAttribute('mu');
+  if (isDirectHttpUrl(muAttr, adapter)) {
+    return muAttr.trim();
+  }
+
+  const link = adapter.getPrimaryLink(el);
+  if (!link) return '';
+
+  const landUrl = link.getAttribute('data-landurl');
+  if (isDirectHttpUrl(landUrl, adapter)) {
+    return landUrl.trim();
+  }
+
+  const rawHref = link.href;
+  const decoded = adapter.decodeSyncRedirect(rawHref);
+  if (decoded) {
+    return decoded;
+  }
+
+  if (adapter.isOpaqueRedirectUrl(rawHref)) {
+    return '';
+  }
+
+  return rawHref;
+}
+
 export function findFirstExternalLink(el: HTMLElement, ownHostPattern?: RegExp): HTMLAnchorElement | null {
   const headingLink = el.querySelector<HTMLAnchorElement>('h1 a[href], h2 a[href], h3 a[href], a[href] h3, a[href] h2');
   if (headingLink) {

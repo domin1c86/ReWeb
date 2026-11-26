@@ -1,4 +1,4 @@
-import type { EngineAdapter } from '../engines/base';
+import { type EngineAdapter, type ResultItemRole, resolveEffectiveTargetUrl } from '../engines/base';
 import { getHostname } from '../utils/dom';
 import { logger } from '../utils/logger';
 
@@ -7,17 +7,25 @@ export interface CompiledRule {
   matches: (url: string, hostname: string, textContent: string) => boolean;
 }
 
+let cachedRulesKey: string | null = null;
+let cachedCompiledRules: CompiledRule[] = [];
+
 export function compileBlockRules(rules: string[]): CompiledRule[] {
+  const key = rules.join('\u0000');
+  if (key === cachedRulesKey) {
+    return cachedCompiledRules;
+  }
+
   const compiled: CompiledRule[] = [];
   for (const rawRule of rules) {
     const rule = rawRule.trim();
     if (!rule || rule.startsWith('#')) continue;
 
-    // Regex syntax: /pattern/flags
+    // Regex syntax: /pattern/flags (strip stateful g/y flags so .test() never skips alternating matches)
     if (rule.startsWith('/') && rule.lastIndexOf('/') > 0) {
       const lastSlash = rule.lastIndexOf('/');
       const pattern = rule.slice(1, lastSlash);
-      const flags = rule.slice(lastSlash + 1);
+      const flags = rule.slice(lastSlash + 1).replace(/[gy]/g, '');
       try {
         const regex = new RegExp(pattern, flags || 'i');
         compiled.push({
@@ -60,6 +68,9 @@ export function compileBlockRules(rules: string[]): CompiledRule[] {
         url.toLowerCase().includes(keyword) || text.toLowerCase().includes(keyword),
     });
   }
+
+  cachedRulesKey = key;
+  cachedCompiledRules = compiled;
   return compiled;
 }
 
@@ -67,7 +78,8 @@ export function applySiteBlocker(
   adapter: EngineAdapter,
   items: HTMLElement[],
   enabled: boolean,
-  rules: string[]
+  rules: string[],
+  roles?: ReadonlyMap<HTMLElement, ResultItemRole>
 ): number {
   if (!enabled || rules.length === 0) {
     for (const el of items) {
@@ -83,11 +95,10 @@ export function applySiteBlocker(
 
   for (const el of items) {
     if (el.dataset.rewebHidden === 'ad') continue;
-    const role = adapter.classifyItem(el);
+    const role = roles?.get(el) ?? adapter.classifyItem(el);
     if (role !== 'organic' && role !== 'widget') continue;
 
-    const link = adapter.getPrimaryLink(el);
-    const targetUrl = link?.href ?? '';
+    const targetUrl = resolveEffectiveTargetUrl(adapter, el);
     const hostname = getHostname(targetUrl);
     const text = el.textContent ?? '';
 
