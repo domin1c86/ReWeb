@@ -112,7 +112,7 @@ export class BaiduAdapter implements EngineAdapter {
     return parsed.hostname === 'www.baidu.com' && parsed.pathname === '/link' && parsed.searchParams.has('url');
   }
 
-  public getEngineResetCss(engineCfg: EngineConfig, _globalCfg: GlobalConfig): string {
+  public getEngineResetCss(engineCfg: EngineConfig, globalCfg: GlobalConfig): string {
     const parts: string[] = [];
 
     if (engineCfg.liteStyle) {
@@ -135,6 +135,9 @@ export class BaiduAdapter implements EngineAdapter {
 
     if (engineCfg.layoutEnabled && engineCfg.layoutMode !== 'original') {
       parts.push(`
+        body:has(#container.sam_newgrid) {
+          max-width: 100% !important;
+        }
         #container,
         #container.sam_newgrid {
           display: flex !important;
@@ -147,6 +150,14 @@ export class BaiduAdapter implements EngineAdapter {
           padding-inline: 16px !important;
           box-sizing: border-box !important;
         }
+        ${!globalCfg.showRightSidebar && engineCfg.layoutMode !== 'single' ? `
+          #container.sam_newgrid {
+            display: block !important;
+          }
+          #container.sam_newgrid > #content_left {
+            margin-inline: auto !important;
+          }
+        ` : ''}
         #content_left {
           width: 100% !important;
           max-width: var(--reweb-max-width, 1320px) !important;

@@ -70,7 +70,7 @@ export class DuckDuckGoAdapter implements EngineAdapter {
     }
     if (
       el.matches('[data-testid="duck-assist"], [data-area="duckassist"], .module--duckassist') ||
-      el.querySelector('[data-testid="duck-assist"], [data-area="duckassist"]') !== null
+      el.querySelector('[data-testid="duck-assist"], [data-testid="duckassist-answer-content"], [data-area="duckassist"]') !== null
     ) {
       return 'ai';
     }
@@ -142,6 +142,13 @@ export class DuckDuckGoAdapter implements EngineAdapter {
         margin-inline: auto !important;
         padding-inline: 16px !important;
         box-sizing: border-box !important;
+      }
+      [data-testid="web-vertical"]:has(ol.react-results--main) {
+        margin-inline: auto !important;
+      }
+      section[data-testid="mainline"]:has(ol.react-results--main) {
+        flex: 0 1 var(--reweb-max-width, 1320px) !important;
+        min-width: 0 !important;
       }
       ol.react-results--main {
         max-width: 100% !important;

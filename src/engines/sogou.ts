@@ -34,6 +34,11 @@ export class SogouAdapter implements EngineAdapter {
     return doc.querySelector<HTMLElement>('.results');
   }
 
+  public getAdditionalResultsContainers(doc: Document, first: HTMLElement): HTMLElement[] {
+    return Array.from(doc.querySelectorAll<HTMLElement>('#main > .js-page-results > .results'))
+      .filter((container) => container !== first);
+  }
+
   public getResultItems(container: HTMLElement): HTMLElement[] {
     return collectResultChildren(container);
   }
@@ -102,33 +107,31 @@ export class SogouAdapter implements EngineAdapter {
     if (!engineCfg.layoutEnabled || engineCfg.layoutMode === 'original') return '';
     return `
       #wrapper {
-        width: 100% !important;
-        max-width: 100% !important;
-      }
-      #main {
         display: flex !important;
         justify-content: center !important;
         align-items: flex-start !important;
         gap: 24px !important;
         width: 100% !important;
-        max-width: 100% !important;
-        padding-left: 16px !important;
-        padding-right: 16px !important;
-        margin-inline: auto !important;
+        padding-inline: 16px !important;
         box-sizing: border-box !important;
       }
-      .results {
-        width: 100% !important;
-        max-width: var(--reweb-max-width, 1320px) !important;
-        margin: 0 !important;
+      #main {
+        display: block !important;
         float: none !important;
-        flex: 1 1 auto !important;
+        flex: 0 1 var(--reweb-max-width, 1320px) !important;
+        max-width: var(--reweb-max-width, 1320px) !important;
         min-width: 0 !important;
+        margin-inline: 0 !important;
+      }
+      #main > .js-page-results, #main .results {
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+        float: none !important;
       }
       #right {
-        float: none !important;
-        margin-left: 0 !important;
-        flex: 0 0 340px !important;
+        margin-inline: 0 !important;
+        flex: 0 1 340px !important;
       }
       #pagebar_container {
         max-width: var(--reweb-max-width, 1320px) !important;

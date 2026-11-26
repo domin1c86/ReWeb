@@ -38,7 +38,7 @@ export class SoAdapter implements EngineAdapter {
     }
     if (
       el.matches('.res-mediav-ai, [data-ai], #so-ai-answer, [data-tpl*="ai"]') ||
-      el.querySelector('[data-ai], #so-ai-answer') !== null ||
+      el.querySelector('[data-ai], #so-ai-answer, #mohe-ai_qa_ads_online, .g-mohe[id^="mohe-ai_"][id$="_agent"]') !== null ||
       /^(360AI|AI回答|智能回答)/.test((el.querySelector('h2, h3')?.textContent ?? '').trim())
     ) {
       return 'ai';

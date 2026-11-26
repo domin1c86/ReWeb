@@ -15,6 +15,7 @@ export interface EngineAdapter {
   isSearchPage(url: URL): boolean;
   getLayoutRoot(doc: Document): HTMLElement | null;
   getResultsContainer(doc: Document): HTMLElement | null;
+  getAdditionalResultsContainers?(doc: Document, first: HTMLElement): HTMLElement[];
   getResultItems(container: HTMLElement): HTMLElement[];
   /** Search elements outside container (e.g. above #rso) that represent AI answers */
   findExternalAiElements?(doc: Document, container: HTMLElement): HTMLElement[];

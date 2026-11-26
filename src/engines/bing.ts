@@ -122,6 +122,10 @@ export class BingAdapter implements EngineAdapter {
         max-width: var(--reweb-max-width, 1320px) !important;
         min-width: 0 !important;
       }
+      #b_mcw:has(> #b_results) {
+        width: 100% !important;
+        box-sizing: border-box !important;
+      }
       #b_results {
         width: 100% !important;
         max-width: var(--reweb-max-width, 1320px) !important;

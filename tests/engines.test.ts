@@ -171,6 +171,41 @@ describe('Engine adapters & AI full-width pinning', () => {
     expect((ddgRes.container?.firstElementChild as HTMLElement)?.dataset.rewebRole).toBe('ai');
   });
 
+  it.each([
+    [new SoAdapter(), '<ul class="result">', '<div id="mohe-ai_qa_ads_online">Answer</div>'],
+    [new SoAdapter(), '<ul class="result">', '<div class="g-mohe" id="mohe-ai_address_agent">Places</div>'],
+    [new SoAdapter(), '<ul class="result">', '<div class="g-mohe" id="mohe-ai_travel_transport_agent">Travel</div>'],
+    [new DuckDuckGoAdapter(), '<ol class="react-results--main">', '<div data-testid="duckassist-answer-content">Answer</div>'],
+  ] as const)('pins the current AI answer module for %o', (adapter, list, answer) => {
+    document.body.innerHTML = list + '<li>Result</li><li>' + answer + '</li>';
+    const { container } = applyLayoutDom(document, adapter, createDefaultEngineConfig(adapter.id));
+    expect(container?.firstElementChild?.getAttribute('data-reweb-ai-pinned')).toBe('1');
+    expect(container?.lastElementChild?.hasAttribute('data-reweb-ai-pinned')).toBe(false);
+  });
+
+  it('centers the Baidu result column independently of native wrapper siblings', () => {
+    const adapter = new BaiduAdapter();
+    const cfg = createDefaultEngineConfig('baidu');
+    document.body.innerHTML = '<div id="container" class="sam_newgrid"><div id="content_left"></div><div></div></div>';
+    const global = createDefaultGlobalConfig();
+    applyLayoutCss(adapter, cfg, { ...global, showRightSidebar: false });
+    expect(getComputedStyle(document.getElementById('container')!).display).toBe('block');
+    applyLayoutCss(adapter, cfg, { ...global, showRightSidebar: true });
+    expect(getComputedStyle(document.getElementById('container')!).display).toBe('flex');
+  });
+
+  it('lays out each native Sogou results page and restores each on disable', () => {
+    const page = '<div class="js-page-results"><div class="results"><div class="vrwrap">Result</div></div></div>';
+    document.body.innerHTML = '<div id="main"><div class="search-info">Results</div>' + page.repeat(2) + '</div>';
+    const adapter = new SogouAdapter();
+    const cfg = createDefaultEngineConfig('sogou');
+    const { items, roles } = applyLayoutDom(document, adapter, cfg);
+    expect(items.map((item) => roles.get(item))).toEqual(['organic', 'organic']);
+    expect(document.querySelectorAll('.results[data-reweb-grid]')).toHaveLength(2);
+    applyLayoutDom(document, adapter, { ...cfg, layoutEnabled: false });
+    expect(document.querySelector('[data-reweb-grid], [data-reweb-card]')).toBeNull();
+  });
+
   it('pins 2+ AI blocks idempotently without moving DOM nodes on repeat passes and respects pinAiFullWidth=false', () => {
     document.body.innerHTML = `
       <div id="container">

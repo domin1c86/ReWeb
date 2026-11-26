@@ -257,7 +257,40 @@ export function applyLayoutDom(
     return { container: null, items: [], roles };
   }
 
-  const items = adapter.getResultItems(container);
+  const items: HTMLElement[] = [];
+  const containers = [container, ...(adapter.getAdditionalResultsContainers?.(doc, container) ?? [])];
+  for (const group of containers) {
+    const groupItems = adapter.getResultItems(group);
+    applyResultGroup(group, groupItems, roles, adapter, engineCfg);
+    items.push(...groupItems);
+  }
+  if (!engineCfg.layoutEnabled || engineCfg.layoutMode === 'original') {
+    doc.querySelectorAll<HTMLElement>('[data-reweb-ai-banner]').forEach((el) => {
+      delete el.dataset.rewebAiBanner;
+    });
+    doc.querySelectorAll('.reweb-ai-badge').forEach((badge) => badge.remove());
+    return { container, items, roles };
+  }
+  const externalAi = adapter.findExternalAiElements?.(doc, container) ?? [];
+  for (const extAi of externalAi) {
+    if (engineCfg.pinAiFullWidth) {
+      extAi.dataset.rewebAiBanner = '1';
+      ensureAiBadge(extAi);
+    } else {
+      delete extAi.dataset.rewebAiBanner;
+      extAi.querySelector(':scope > .reweb-ai-badge')?.remove();
+    }
+  }
+  return { container, items, roles };
+}
+
+function applyResultGroup(
+  container: HTMLElement,
+  items: HTMLElement[],
+  roles: Map<HTMLElement, ResultItemRole>,
+  adapter: EngineAdapter,
+  engineCfg: EngineConfig
+): void {
   for (const item of items) {
     if (item.classList.contains('reweb-page-divider')) continue;
     roles.set(item, adapter.classifyItem(item));
@@ -272,11 +305,7 @@ export function applyLayoutDom(
       delete item.dataset.rewebRole;
       delete item.dataset.rewebAiPinned;
     }
-    doc.querySelectorAll<HTMLElement>('[data-reweb-ai-banner]').forEach((el) => {
-      delete el.dataset.rewebAiBanner;
-    });
-    doc.querySelectorAll('.reweb-ai-badge').forEach((badge) => badge.remove());
-    return { container, items, roles };
+    return;
   }
 
   container.dataset.rewebGrid = '1';
@@ -321,18 +350,6 @@ export function applyLayoutDom(
     }
   }
 
-  // Handle AI blocks located outside the main results container (e.g., Google #m-x-content)
-  const externalAi = adapter.findExternalAiElements?.(doc, container) ?? [];
-  for (const extAi of externalAi) {
-    if (engineCfg.pinAiFullWidth) {
-      extAi.dataset.rewebAiBanner = '1';
-      ensureAiBadge(extAi);
-    } else {
-      delete extAi.dataset.rewebAiBanner;
-      extAi.querySelector(':scope > .reweb-ai-badge')?.remove();
-    }
-  }
-
   // Pin internal AI cards at the very top spanning all columns when enabled (cursor preserves order with 0 DOM churn on repeat passes)
   if (engineCfg.pinAiFullWidth && aiNodesInside.length > 0) {
     let cursor: Element | null = container.firstElementChild;
@@ -346,8 +363,6 @@ export function applyLayoutDom(
       }
     }
   }
-
-  return { container, items, roles };
 }
 
 function ensureAiBadge(aiContainer: HTMLElement): void {
