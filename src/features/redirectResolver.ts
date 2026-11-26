@@ -6,29 +6,70 @@ interface RequestOutcome {
   bodyText: string;
 }
 
-export type HttpRequester = (url: string) => Promise<RequestOutcome | null>;
+export type HttpRequester = (url: string, signal?: AbortSignal) => Promise<RequestOutcome | null>;
 
-function defaultGmRequester(url: string): Promise<RequestOutcome | null> {
+function isDirectExternalHttpUrl(raw: string | null | undefined, adapter: EngineAdapter): raw is string {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
+  return !adapter.isOpaqueRedirectUrl(trimmed);
+}
+
+function defaultGmRequester(url: string, signal?: AbortSignal): Promise<RequestOutcome | null> {
   return new Promise((resolve) => {
-    if (typeof GM_xmlhttpRequest !== 'function') {
+    if (signal?.aborted || typeof GM_xmlhttpRequest !== 'function') {
       resolve(null);
       return;
     }
-    GM_xmlhttpRequest({
+
+    let settled = false;
+    let handle: { abort?: () => void } | void;
+
+    const cleanup = (): void => {
+      signal?.removeEventListener('abort', onAbort);
+    };
+
+    const finish = (outcome: RequestOutcome | null): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(outcome);
+    };
+
+    const onAbort = (): void => {
+      handle?.abort?.();
+      finish(null);
+    };
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    handle = GM_xmlhttpRequest({
       method: 'GET',
       url,
       timeout: 7000,
+      onreadystatechange(res) {
+        if (settled) return;
+        if ((res.readyState ?? 0) >= 2 && res.finalUrl && res.finalUrl !== url) {
+          finish({
+            finalUrl: res.finalUrl,
+            bodyText: '',
+          });
+          queueMicrotask(() => {
+            handle?.abort?.();
+          });
+        }
+      },
       onload(res) {
-        resolve({
+        finish({
           finalUrl: res.finalUrl,
           bodyText: res.responseText ?? '',
         });
       },
       onerror() {
-        resolve(null);
+        finish(null);
       },
       ontimeout() {
-        resolve(null);
+        finish(null);
       },
     });
   });
@@ -62,13 +103,21 @@ export function extractTargetFromRedirectHtml(html: string): string | null {
   return null;
 }
 
+interface QueuedTask {
+  run: () => void;
+  cancel: () => void;
+}
+
 export class RedirectResolver {
   private cache = new Map<string, string>();
+  private failedUrls = new Set<string>();
   private inFlight = new Map<string, Promise<string | null>>();
-  private queue: Array<() => void> = [];
+  private queue: QueuedTask[] = [];
   private activeCount = 0;
   private observer: IntersectionObserver | null = null;
-  private readonly maxConcurrency = 4;
+  private abortController = new AbortController();
+  private onResolved?: () => void;
+  private readonly maxConcurrency = 8;
   private readonly maxCacheSize = 500;
   private readonly requester: HttpRequester;
 
@@ -76,16 +125,47 @@ export class RedirectResolver {
     this.requester = requester;
   }
 
-  public resolveBatch(adapter: EngineAdapter, items: HTMLElement[], enabled: boolean): void {
-    if (!enabled) return;
+  public resolveBatch(
+    adapter: EngineAdapter,
+    items: HTMLElement[],
+    enabled: boolean,
+    onResolved?: () => void
+  ): void {
+    if (!enabled) {
+      this.disconnect();
+      return;
+    }
 
+    this.onResolved = onResolved;
     const linksToResolve: HTMLAnchorElement[] = [];
+
     for (const item of items) {
+      const cardMu = item.getAttribute('mu');
+      const primaryLink = isDirectExternalHttpUrl(cardMu, adapter)
+        ? adapter.getPrimaryLink(item)
+        : null;
+
+      if (primaryLink && cardMu && isDirectExternalHttpUrl(cardMu, adapter)) {
+        const primaryHref = primaryLink.href || primaryLink.getAttribute('href') || '';
+        if (
+          primaryLink.dataset.rewebRedirectResolved !== '1' &&
+          adapter.isOpaqueRedirectUrl(primaryHref)
+        ) {
+          this.applyResolvedUrl(primaryLink, cardMu.trim());
+        }
+      }
+
       const anchors = item.querySelectorAll<HTMLAnchorElement>('a[href]');
       for (const anchor of anchors) {
         if (anchor.dataset.rewebRedirectResolved === '1') continue;
         const href = anchor.getAttribute('href');
         if (!href || href.startsWith('#') || href.startsWith('javascript:')) continue;
+
+        const landUrl = anchor.getAttribute('data-landurl');
+        if (isDirectExternalHttpUrl(landUrl, adapter)) {
+          this.applyResolvedUrl(anchor, landUrl.trim());
+          continue;
+        }
 
         const absUrl = anchor.href || href;
         const syncTarget = adapter.decodeSyncRedirect(absUrl);
@@ -95,6 +175,7 @@ export class RedirectResolver {
         }
 
         if (adapter.isOpaqueRedirectUrl(absUrl)) {
+          if (this.failedUrls.has(absUrl)) continue;
           const cached = this.cache.get(absUrl);
           if (cached) {
             this.applyResolvedUrl(anchor, cached);
@@ -113,10 +194,15 @@ export class RedirectResolver {
         this.observer?.observe(link);
       }
     } else {
-      for (const link of linksToResolve) {
-        void this.resolveOpaqueAnchor(adapter, link);
-      }
+      void this.resolveAll(adapter, linksToResolve);
     }
+  }
+
+  public async resolveAll(
+    adapter: EngineAdapter,
+    anchors: HTMLAnchorElement[]
+  ): Promise<Array<string | null>> {
+    return Promise.all(anchors.map((anchor) => this.resolveOpaqueAnchor(adapter, anchor)));
   }
 
   private ensureObserver(adapter: EngineAdapter): void {
@@ -144,6 +230,7 @@ export class RedirectResolver {
 
     const originalUrl = anchor.href;
     if (!adapter.isOpaqueRedirectUrl(originalUrl)) return null;
+    if (this.failedUrls.has(originalUrl)) return null;
 
     const cached = this.cache.get(originalUrl);
     if (cached) {
@@ -151,11 +238,13 @@ export class RedirectResolver {
       return cached;
     }
 
+    const signal = this.abortController.signal;
     let pending = this.inFlight.get(originalUrl);
     if (!pending) {
       pending = this.enqueueTask(async () => {
-        const outcome = await this.requester(originalUrl);
-        if (!outcome) return null;
+        if (signal.aborted) return null;
+        const outcome = await this.requester(originalUrl, signal);
+        if (signal.aborted || !outcome) return null;
 
         let target: string | null = null;
         if (
@@ -180,10 +269,32 @@ export class RedirectResolver {
       });
     }
 
-    const resolved = await pending;
+    const resolved = await new Promise<string | null>((resolve) => {
+      if (signal.aborted) {
+        resolve(null);
+        return;
+      }
+      const onAbort = (): void => resolve(null);
+      signal.addEventListener('abort', onAbort, { once: true });
+      pending!.then(
+        (val) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(val);
+        },
+        () => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(null);
+        }
+      );
+    });
+    if (signal.aborted) return null;
+
     if (resolved) {
       this.applyResolvedUrl(anchor, resolved);
+      this.onResolved?.();
       logger.debug('RedirectResolver', `Resolved ${originalUrl} -> ${resolved}`);
+    } else {
+      this.failedUrls.add(originalUrl);
     }
     return resolved;
   }
@@ -204,7 +315,7 @@ export class RedirectResolver {
     this.cache.set(key, value);
   }
 
-  private enqueueTask<T>(task: () => Promise<T>): Promise<T> {
+  private enqueueTask(task: () => Promise<string | null>): Promise<string | null> {
     return new Promise((resolve, reject) => {
       const run = (): void => {
         this.activeCount++;
@@ -213,14 +324,17 @@ export class RedirectResolver {
           .finally(() => {
             this.activeCount--;
             const next = this.queue.shift();
-            if (next) next();
+            if (next) next.run();
           });
       };
 
       if (this.activeCount < this.maxConcurrency) {
         run();
       } else {
-        this.queue.push(run);
+        this.queue.push({
+          run,
+          cancel: () => resolve(null),
+        });
       }
     });
   }
@@ -228,5 +342,14 @@ export class RedirectResolver {
   public disconnect(): void {
     this.observer?.disconnect();
     this.observer = null;
+    this.abortController.abort();
+    this.abortController = new AbortController();
+    const queued = this.queue.splice(0, this.queue.length);
+    for (const item of queued) {
+      item.cancel();
+    }
+    this.inFlight.clear();
+    this.failedUrls.clear();
+    this.onResolved = undefined;
   }
 }

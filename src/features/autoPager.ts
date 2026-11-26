@@ -1,9 +1,29 @@
 import type { EngineAdapter } from '../engines/base';
 import { logger } from '../utils/logger';
 
-export type HtmlFetcher = (url: string) => Promise<string | null>;
+export type HtmlFetcher = (url: string, signal?: AbortSignal) => Promise<string | null>;
 
-const UNSAFE_TAGS = new Set(['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'NOSCRIPT', 'BASE', 'META']);
+const UNSAFE_TAGS = new Set([
+  'SCRIPT',
+  'IFRAME',
+  'OBJECT',
+  'EMBED',
+  'NOSCRIPT',
+  'BASE',
+  'META',
+  'TEMPLATE',
+]);
+
+const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href']);
+
+function isUnsafeUri(value: string): boolean {
+  const normalized = value.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+  return (
+    normalized.startsWith('javascript:') ||
+    normalized.startsWith('vbscript:') ||
+    normalized.startsWith('data:text/html')
+  );
+}
 
 export function sanitizeDocumentFragment(rawHtml: string, baseUrl: string): Document {
   const parser = new DOMParser();
@@ -18,12 +38,11 @@ export function sanitizeDocumentFragment(rawHtml: string, baseUrl: string): Docu
   for (const el of allElements) {
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
-      const val = attr.value.trim().toLowerCase();
-      if (name.startsWith('on')) {
+      if (name.startsWith('on') || name === 'srcdoc') {
         el.removeAttribute(attr.name);
         continue;
       }
-      if ((name === 'href' || name === 'src' || name === 'action') && val.startsWith('javascript:')) {
+      if (URL_ATTRS.has(name) && isUnsafeUri(attr.value)) {
         el.removeAttribute(attr.name);
       }
     }
@@ -36,25 +55,55 @@ export function sanitizeDocumentFragment(rawHtml: string, baseUrl: string): Docu
   return parsed;
 }
 
-async function defaultHtmlFetcher(url: string): Promise<string | null> {
+async function defaultHtmlFetcher(url: string, signal?: AbortSignal): Promise<string | null> {
+  if (signal?.aborted) return null;
+
+  const fetchSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(8_000)])
+    : AbortSignal.timeout(8_000);
+
   try {
-    const res = await fetch(url, { credentials: 'include' });
+    const res = await fetch(url, { credentials: 'include', signal: fetchSignal });
     if (res.ok) {
       return await res.text();
     }
   } catch {
-    // Fallback to GM_xmlhttpRequest if fetch fails
+    if (signal?.aborted) return null;
+    // Fallback to GM_xmlhttpRequest if fetch fails or times out
   }
+
+  if (signal?.aborted) return null;
 
   if (typeof GM_xmlhttpRequest === 'function') {
     return new Promise((resolve) => {
-      GM_xmlhttpRequest({
+      let settled = false;
+      let handle: { abort?: () => void } | void;
+
+      const cleanup = (): void => {
+        signal?.removeEventListener('abort', onAbort);
+      };
+
+      const finish = (html: string | null): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(html);
+      };
+
+      const onAbort = (): void => {
+        handle?.abort?.();
+        finish(null);
+      };
+
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      handle = GM_xmlhttpRequest({
         method: 'GET',
         url,
         timeout: 10000,
-        onload: (r) => resolve(r.status >= 200 && r.status < 400 ? r.responseText : null),
-        onerror: () => resolve(null),
-        ontimeout: () => resolve(null),
+        onload: (r) => finish(r.status >= 200 && r.status < 400 ? r.responseText : null),
+        onerror: () => finish(null),
+        ontimeout: () => finish(null),
       });
     });
   }
@@ -69,6 +118,8 @@ export class AutoPager {
   private pageNumber = 1;
   private nextUrl: string | null = null;
   private visitedUrls = new Set<string>();
+  private sessionId = 0;
+  private abortController: AbortController | null = null;
   private readonly fetcher: HtmlFetcher;
 
   constructor(fetcher: HtmlFetcher = defaultHtmlFetcher) {
@@ -114,12 +165,16 @@ export class AutoPager {
     adapter: EngineAdapter,
     onItemsAppended: () => void
   ): void {
+    const isList = container.tagName === 'UL' || container.tagName === 'OL';
     if (!this.sentinel || !this.sentinel.isConnected) {
-      this.sentinel = doc.createElement('div');
+      this.sentinel = doc.createElement(isList ? 'li' : 'div');
       this.sentinel.className = 'reweb-autopager-sentinel';
-      this.sentinel.style.gridColumn = '1 / -1';
-      this.sentinel.style.height = '1px';
-      container.after(this.sentinel);
+      this.sentinel.setAttribute('aria-hidden', 'true');
+      this.sentinel.style.cssText =
+        'grid-column: 1 / -1; min-inline-size: 1px; min-block-size: 1px; height: 1px; pointer-events: none; list-style: none;';
+      container.appendChild(this.sentinel);
+    } else if (this.sentinel.parentElement !== container || container.lastElementChild !== this.sentinel) {
+      container.appendChild(this.sentinel);
     }
 
     if (!this.observer && typeof IntersectionObserver === 'function') {
@@ -148,16 +203,25 @@ export class AutoPager {
       return 0;
     }
 
+    const currentSession = this.sessionId;
+    this.abortController?.abort();
+    const controller = new AbortController();
+    this.abortController = controller;
+
     this.state = 'loading';
-    this.visitedUrls.add(url);
     logger.debug('AutoPager', `Loading page ${this.pageNumber + 1}: ${url}`);
 
-    const html = await this.fetcher(url);
+    const html = await this.fetcher(url, controller.signal);
+    if (currentSession !== this.sessionId || controller.signal.aborted) {
+      return 0;
+    }
+
     if (!html) {
       this.state = 'error';
       return 0;
     }
 
+    this.visitedUrls.add(url);
     const sanitizedDoc = sanitizeDocumentFragment(html, url);
     const nextItems = adapter.extractNextPageItems(sanitizedDoc);
     this.nextUrl = adapter.getNextPageUrl(sanitizedDoc);
@@ -168,7 +232,8 @@ export class AutoPager {
     }
 
     this.pageNumber += 1;
-    const divider = doc.createElement('div');
+    const isList = container.tagName === 'UL' || container.tagName === 'OL';
+    const divider = doc.createElement(isList ? 'li' : 'div');
     divider.className = 'reweb-page-divider';
     divider.textContent = `第 ${this.pageNumber} 页`;
     container.appendChild(divider);
@@ -180,12 +245,27 @@ export class AutoPager {
     }
     container.appendChild(frag);
 
+    if (this.sentinel?.isConnected && this.sentinel.parentElement === container) {
+      container.appendChild(this.sentinel);
+    }
+
     this.state = this.nextUrl ? 'idle' : 'done';
     onItemsAppended();
+
+    if (this.state === 'idle' && this.observer && this.sentinel?.isConnected) {
+      this.observer.unobserve(this.sentinel);
+      this.observer.observe(this.sentinel);
+    }
     return nextItems.length;
   }
 
   public teardown(): void {
+    this.sessionId++;
+    this.abortController?.abort();
+    this.abortController = null;
+    if (this.state === 'loading') {
+      this.state = 'idle';
+    }
     this.observer?.disconnect();
     this.observer = null;
     this.sentinel?.remove();

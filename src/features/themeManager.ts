@@ -1,11 +1,12 @@
 import type { EngineAdapter } from '../engines/base';
 import { ENGINE_CAPABILITIES } from '../storage/defaults';
-import type { EngineConfig, GlobalConfig } from '../types/config';
+import type { EngineConfig, EngineId, GlobalConfig } from '../types/config';
 import { removeElementById, upsertStyleElement } from '../utils/dom';
 import { logger } from '../utils/logger';
 import { compileLess } from './lessCompiler';
 
 const THEME_STYLE_ID = 'reweb-theme-style';
+const BG_IMAGE_STYLE_ID = 'reweb-bg-image-style';
 const GLOBAL_LESS_STYLE_ID = 'reweb-custom-global-css';
 const ENGINE_LESS_STYLE_ID = 'reweb-custom-engine-css';
 
@@ -27,7 +28,9 @@ function escapeCssUrl(raw: string): string {
 
 export class ThemeManager {
   private lastGlobalLessSource: string | null = null;
-  private lastEngineLessSource: string | null = null;
+  private lastEngineLessKey: string | null = null;
+  private lastBgImageUrl: string | null = null;
+  private lessRunId = 0;
 
   public applyTheme(
     adapter: EngineAdapter,
@@ -35,6 +38,8 @@ export class ThemeManager {
     globalCfg: GlobalConfig
   ): void {
     const root = document.documentElement;
+    if (!root) return;
+
     const isDark = globalCfg.darkMode;
     const isEyeCare = !isDark && engineCfg.eyeCareMode;
 
@@ -45,6 +50,11 @@ export class ThemeManager {
     } else {
       root.removeAttribute('data-reweb-theme');
     }
+
+    // Clear live slider preview overrides so persisted values take effect
+    root.style.removeProperty('--reweb-card-opacity');
+    root.style.removeProperty('--reweb-bg-filter');
+    root.style.removeProperty('--reweb-bg-transform');
 
     const cssChunks: string[] = [];
 
@@ -66,11 +76,11 @@ export class ThemeManager {
           --reweb-link-color: #8ab4f8;
           --reweb-link-visited: #c58af9;
         }
-        html, body, #wrapper_wrapper, #container, #rcnt, #b_content, #main, #wrapper {
+        html, body, #wrapper_wrapper, #container, #rcnt, #b_content, #main, #wrapper, .site-wrapper {
           background-color: var(--reweb-page-bg) !important;
           color: var(--reweb-text-primary) !important;
         }
-        #head, .s_form, #s_tab, #hdtb, #b_header, .header-wrap, .site-wrapper {
+        #head, .s_form, #s_tab, #hdtb, #b_header, .header-wrap {
           background-color: #17191e !important;
           color: var(--reweb-text-primary) !important;
           border-color: var(--reweb-card-border) !important;
@@ -132,7 +142,7 @@ export class ThemeManager {
           --reweb-link-color: #1a56db;
           --reweb-link-visited: #6b21a8;
         }
-        html, body, #wrapper_wrapper, #container, #rcnt, #b_content, #main, #wrapper {
+        html, body, #wrapper_wrapper, #container, #rcnt, #b_content, #main, #wrapper, .site-wrapper {
           background-color: var(--reweb-page-bg) !important;
           color: var(--reweb-text-primary) !important;
         }
@@ -156,7 +166,7 @@ export class ThemeManager {
       `);
       if (engineCfg.layoutEnabled && engineCfg.layoutMode !== 'original') {
         cssChunks.push(`
-          html, body, #wrapper_wrapper, #container, #rcnt, #b_content, #main, #wrapper {
+          html, body, #wrapper_wrapper, #container, #rcnt, #b_content, #main, #wrapper, .site-wrapper {
             background-color: var(--reweb-page-bg) !important;
           }
         `);
@@ -186,51 +196,117 @@ export class ThemeManager {
       }
     }
 
-    // 背景图选项
+    // 背景图选项：分离静态图片 URL 层与动态透明度/模糊变量层，避免滑动条拖动重绘整个大图数据
     if (engineCfg.backgroundEnabled && isSafeBackgroundUrl(engineCfg.backgroundUrl)) {
-      const escaped = escapeCssUrl(engineCfg.backgroundUrl.trim());
+      const trimmedUrl = engineCfg.backgroundUrl.trim();
       const blurPx = Math.max(0, Math.min(24, engineCfg.backgroundBlur));
       const opacity = Math.max(0.3, Math.min(1, engineCfg.backgroundOpacity));
+
+      if (this.lastBgImageUrl !== trimmedUrl || !document.getElementById(BG_IMAGE_STYLE_ID)) {
+        const escaped = escapeCssUrl(trimmedUrl);
+        upsertStyleElement(
+          BG_IMAGE_STYLE_ID,
+          `
+            body::before {
+              content: '' !important;
+              position: fixed !important;
+              inset: 0 !important;
+              z-index: -1 !important;
+              background-image: url("${escaped}") !important;
+              background-size: cover !important;
+              background-position: center !important;
+              background-repeat: no-repeat !important;
+              filter: var(--reweb-bg-filter, none) !important;
+              transform: var(--reweb-bg-transform, none) !important;
+              pointer-events: none !important;
+            }
+          `
+        );
+        this.lastBgImageUrl = trimmedUrl;
+      }
+
       cssChunks.push(`
-        body::before {
-          content: '' !important;
-          position: fixed !important;
-          inset: 0 !important;
-          z-index: -1 !important;
-          background-image: url("${escaped}") !important;
-          background-size: cover !important;
-          background-position: center !important;
-          background-repeat: no-repeat !important;
-          filter: ${blurPx > 0 ? `blur(${blurPx}px)` : 'none'} !important;
-          transform: ${blurPx > 0 ? 'scale(1.03)' : 'none'} !important;
-          pointer-events: none !important;
+        :root {
+          --reweb-bg-filter: ${blurPx > 0 ? `blur(${blurPx}px)` : 'none'};
+          --reweb-bg-transform: ${blurPx > 0 ? 'scale(1.03)' : 'none'};
+          --reweb-card-opacity: ${opacity};
         }
-        html, body, #wrapper_wrapper, #container, #rcnt, #b_content, #main, #wrapper {
+        html, body, #wrapper_wrapper, #container, #rcnt, #b_content, #main, #wrapper, .site-wrapper, #cnt, #warper {
           background-color: transparent !important;
         }
         [data-reweb-card="1"],
         [data-reweb-role="ai"],
         [data-reweb-ai-banner="1"] {
-          opacity: ${opacity} !important;
+          opacity: var(--reweb-card-opacity, ${opacity}) !important;
           backdrop-filter: blur(8px) !important;
         }
       `);
+    } else {
+      removeElementById(BG_IMAGE_STYLE_ID);
+      this.lastBgImageUrl = null;
     }
 
     upsertStyleElement(THEME_STYLE_ID, cssChunks.join('\n'));
   }
 
-  public async applyCustomLess(
+  public previewBackgroundMetrics(opacity: number, blur: number): void {
+    const root = document.documentElement;
+    if (!root) return;
+    const clampedOpacity = Math.max(0.3, Math.min(1, opacity));
+    const clampedBlur = Math.max(0, Math.min(24, blur));
+    root.style.setProperty('--reweb-card-opacity', String(clampedOpacity));
+    root.style.setProperty(
+      '--reweb-bg-filter',
+      clampedBlur > 0 ? `blur(${clampedBlur}px)` : 'none'
+    );
+    root.style.setProperty(
+      '--reweb-bg-transform',
+      clampedBlur > 0 ? 'scale(1.03)' : 'none'
+    );
+  }
+
+  public applyCustomLess(
+    engineId: EngineId,
     engineCfg: EngineConfig,
     globalCfg: GlobalConfig
+  ): Promise<{ globalError?: string; engineError?: string }>;
+  public applyCustomLess(
+    engineCfg: EngineConfig,
+    globalCfg: GlobalConfig
+  ): Promise<{ globalError?: string; engineError?: string }>;
+  public async applyCustomLess(
+    engineIdOrCfg: EngineId | EngineConfig,
+    engineCfgOrGlobal: EngineConfig | GlobalConfig,
+    maybeGlobalCfg?: GlobalConfig
   ): Promise<{ globalError?: string; engineError?: string }> {
+    const engineId: EngineId = typeof engineIdOrCfg === 'string' ? engineIdOrCfg : 'baidu';
+    const engineCfg: EngineConfig =
+      typeof engineIdOrCfg === 'string'
+        ? (engineCfgOrGlobal as EngineConfig)
+        : engineIdOrCfg;
+    const globalCfg: GlobalConfig =
+      typeof engineIdOrCfg === 'string'
+        ? (maybeGlobalCfg as GlobalConfig)
+        : (engineCfgOrGlobal as GlobalConfig);
+
+    const runId = ++this.lessRunId;
     const errors: { globalError?: string; engineError?: string } = {};
 
-    if (!globalCfg.customLessEnabled || !globalCfg.customLessCode.trim()) {
-      removeElementById(GLOBAL_LESS_STYLE_ID);
-      this.lastGlobalLessSource = null;
-    } else if (this.lastGlobalLessSource !== globalCfg.customLessCode) {
+    const compileGlobalTask = async (): Promise<void> => {
+      if (!globalCfg.customLessEnabled || !globalCfg.customLessCode.trim()) {
+        removeElementById(GLOBAL_LESS_STYLE_ID);
+        this.lastGlobalLessSource = null;
+        return;
+      }
+
+      const stylePresent = Boolean(document.getElementById(GLOBAL_LESS_STYLE_ID));
+      if (this.lastGlobalLessSource === globalCfg.customLessCode && stylePresent) {
+        return;
+      }
+
       const res = await compileLess(globalCfg.customLessCode);
+      if (runId !== this.lessRunId) return;
+
       if (res.ok) {
         upsertStyleElement(GLOBAL_LESS_STYLE_ID, res.css);
         this.lastGlobalLessSource = globalCfg.customLessCode;
@@ -238,22 +314,52 @@ export class ThemeManager {
         errors.globalError = res.line ? `第 ${res.line} 行: ${res.error}` : res.error;
         logger.warn('LessCompiler', 'Global Less compile error:', errors.globalError);
       }
-    }
+    };
 
-    if (!engineCfg.customLessEnabled || !engineCfg.customLessCode.trim()) {
-      removeElementById(ENGINE_LESS_STYLE_ID);
-      this.lastEngineLessSource = null;
-    } else if (this.lastEngineLessSource !== engineCfg.customLessCode) {
+    const compileEngineTask = async (): Promise<void> => {
+      if (!engineCfg.customLessEnabled || !engineCfg.customLessCode.trim()) {
+        removeElementById(ENGINE_LESS_STYLE_ID);
+        this.lastEngineLessKey = null;
+        return;
+      }
+
+      const nextKey = `${engineId}:${engineCfg.customLessCode}`;
+      const stylePresent = Boolean(document.getElementById(ENGINE_LESS_STYLE_ID));
+      if (this.lastEngineLessKey === nextKey && stylePresent) {
+        return;
+      }
+
       const res = await compileLess(engineCfg.customLessCode);
+      if (runId !== this.lessRunId) return;
+
       if (res.ok) {
         upsertStyleElement(ENGINE_LESS_STYLE_ID, res.css);
-        this.lastEngineLessSource = engineCfg.customLessCode;
+        this.lastEngineLessKey = nextKey;
       } else {
         errors.engineError = res.line ? `第 ${res.line} 行: ${res.error}` : res.error;
         logger.warn('LessCompiler', 'Engine Less compile error:', errors.engineError);
       }
-    }
+    };
 
+    await Promise.all([compileGlobalTask(), compileEngineTask()]);
     return errors;
+  }
+
+  public teardown(): void {
+    this.lessRunId++;
+    this.lastGlobalLessSource = null;
+    this.lastEngineLessKey = null;
+    this.lastBgImageUrl = null;
+    removeElementById(THEME_STYLE_ID);
+    removeElementById(BG_IMAGE_STYLE_ID);
+    removeElementById(GLOBAL_LESS_STYLE_ID);
+    removeElementById(ENGINE_LESS_STYLE_ID);
+    const root = document.documentElement;
+    if (root) {
+      root.removeAttribute('data-reweb-theme');
+      root.style.removeProperty('--reweb-card-opacity');
+      root.style.removeProperty('--reweb-bg-filter');
+      root.style.removeProperty('--reweb-bg-transform');
+    }
   }
 }
