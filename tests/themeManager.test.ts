@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { GoogleAdapter } from '../src/engines/google';
 import { ThemeManager } from '../src/features/themeManager';
-import { createDefaultEngineConfig, createDefaultGlobalConfig } from '../src/storage/defaults';
+import { createDefaultEngineConfig, createDefaultGlobalConfig, WARM_BACKGROUND } from '../src/storage/defaults';
 
 describe('ThemeManager', () => {
   beforeEach(() => {
@@ -49,6 +49,23 @@ describe('ThemeManager', () => {
     await pending;
 
     expect(document.getElementById('reweb-custom-global-css')).toBeNull();
+  });
+
+  it('matches card and AI surfaces to both warm modes and restores other palettes', () => {
+    const manager = new ThemeManager();
+    const adapter = new GoogleAdapter();
+    const engine = createDefaultEngineConfig('google');
+    const global = createDefaultGlobalConfig();
+    for (const [eyeCareMode, pageBackgroundColor, darkMode, warm] of [
+      [false, WARM_BACKGROUND, false, true], [true, '#ffffff', false, true],
+      [true, WARM_BACKGROUND, true, false], [false, '#abcdef', false, false],
+    ] as const) {
+      manager.applyTheme(adapter, { ...engine, eyeCareMode }, { ...global, pageBackgroundColor, darkMode });
+      const root = getComputedStyle(document.documentElement);
+      for (const token of ['--reweb-card-bg', '--reweb-ai-bg']) {
+        expect(root.getPropertyValue(token).trim() === 'var(--reweb-page-bg)').toBe(warm);
+      }
+    }
   });
 
   it('splits static wallpaper URL style from live opacity/blur preview variables', () => {

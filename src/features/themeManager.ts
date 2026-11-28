@@ -10,6 +10,15 @@ const BG_IMAGE_STYLE_ID = 'reweb-bg-image-style';
 const GLOBAL_LESS_STYLE_ID = 'reweb-custom-global-css';
 const ENGINE_LESS_STYLE_ID = 'reweb-custom-engine-css';
 
+const searchSurfaces: Record<EngineId, string> = {
+  google: '#searchform, #searchform .sfbg, #tsf .RNNXgb, #tsf .gLFyf, #hdtb',
+  bing: '#b_header, #b_header .b_scopebar, #sb_form .b_searchboxForm, #sb_form_q',
+  baidu: '#head, #head .s_form, #s_tab, #head .s_ipt_wr, #head #kw, #chat-input-main, #chat-input-main .chat-input-wrapper, #chat-textarea',
+  sogou: '#sogou_wrap_id .header, .header-box, #querybox_up, #querybox_up .qborder, #querybox_up .qborder2, #upquery',
+  so: '#g-hd-nav, #tabs-wrap, #ai-input-main, #ai-input-wrapper, #ai-input-wrapper .ai-input-container, #ai-textarea',
+  duckduckgo: '.header-wrap, #header, #react-duckbar, #search_form, #search_form div:has(#search_form_input), #search_form_input, .header__form, .search__input',
+};
+
 function isSafeBackgroundUrl(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed) return false;
@@ -167,6 +176,35 @@ export class ThemeManager {
       if (engineCfg.layoutEnabled && engineCfg.layoutMode !== 'original') {
         cssChunks.push(`
           html, body, #wrapper_wrapper, #container, #rcnt, #b_content, #main, #wrapper, .site-wrapper {
+            background-color: var(--reweb-page-bg) !important;
+          }
+        `);
+      }
+    }
+
+    if (isEyeCare || (!isDark && globalCfg.pageBackgroundColor.toLowerCase() === WARM_BACKGROUND &&
+      engineCfg.layoutEnabled && engineCfg.layoutMode !== 'original')) {
+      cssChunks.push(`
+        :root {
+          --reweb-card-bg: var(--reweb-page-bg);
+          --reweb-ai-bg: var(--reweb-page-bg);
+        }
+        ${searchSurfaces[adapter.id]} {
+          background-color: var(--reweb-page-bg) !important;
+        }
+      `);
+      if (adapter.id === 'baidu') {
+        cssChunks.push(`
+          #chat-input-main .chat-input-wrapper {
+            background: var(--reweb-page-bg) padding-box !important;
+          }
+        `);
+      } else if (adapter.id === 'google') {
+        cssChunks.push(`
+          :is([data-reweb-role="ai"], [data-reweb-ai-banner]) .iIXkZe {
+            background: linear-gradient(transparent, var(--reweb-page-bg) 75%) !important;
+          }
+          :is([data-reweb-role="ai"], [data-reweb-ai-banner]) .RDmXvc {
             background-color: var(--reweb-page-bg) !important;
           }
         `);
