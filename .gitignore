@@ -1,5 +1,6 @@
 node_modules/
-dist/
+/dist/*
+!/dist/reweb-search-layout.user.js
 coverage/
 .vite/
 *.log

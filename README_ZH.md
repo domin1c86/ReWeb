@@ -11,15 +11,8 @@ ReWeb 是一款浏览器用户脚本，适合想在宽屏上并排浏览搜索�
 ## 安装
 
 1. 在浏览器中安装 Violentmonkey（暴力猴）或 Tampermonkey（篡改猴）。
-2. 下载或克隆本仓库。安装 Node.js 和 pnpm 后，在仓库根目录运行以下命令：
-
-   ```sh
-   pnpm install
-   pnpm build
-   ```
-
-3. 用文本编辑器打开 `dist/reweb-search-layout.user.js`。在脚本管理器中新建脚本，用**构建文件的完整内容**替换编辑器中的模板，保存即可。如果已经拿到构建好的文件，可以从这一步开始。
-4. 在支持的搜索引擎中搜索，或刷新已打开的结果页。点击右下角的**排版设置**即可调整，也可以从脚本管理器菜单打开面板。
+2. 点击[安装 ReWeb（`reweb-search-layout.user.js`）](https://raw.githubusercontent.com/domin1c86/ReWeb/main/dist/reweb-search-layout.user.js)，在脚本管理器中选择**安装**。如果浏览器直接下载了文件，用文本编辑器打开它，将完整内容粘贴到管理器的新建脚本中并保存。
+3. 在支持的搜索引擎中搜索，或刷新已有结果页。点击右下角的**排版设置**即可调整。
 
 ## 按自己的习惯浏览
 

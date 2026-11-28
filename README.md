@@ -11,15 +11,8 @@ ReWeb is a userscript for people who want to scan more search results on a wide 
 ## Install
 
 1. Install Violentmonkey or Tampermonkey in your browser.
-2. Download or clone this repository. With Node.js and pnpm installed, run these commands from the repository root:
-
-   ```sh
-   pnpm install
-   pnpm build
-   ```
-
-3. Open `dist/reweb-search-layout.user.js` in a text editor. In your userscript manager, create a new script, replace the editor contents with the **entire built file**, and save. If you already have the built file, start here.
-4. Run a web search on a supported engine or refresh an existing results tab. The **排版设置** (Layout settings) button appears in the lower-right corner. You can also open the panel from the userscript manager’s menu.
+2. Open [Install ReWeb (`reweb-search-layout.user.js`)](https://raw.githubusercontent.com/domin1c86/ReWeb/main/dist/reweb-search-layout.user.js) and choose **Install** in your userscript manager. If your browser downloads the file instead, open it in a text editor, copy its contents into a new userscript, and save.
+3. Run a web search on a supported engine or refresh an existing results tab. Click **排版设置** (Layout settings) in the lower-right corner to customize ReWeb.
 
 ## Choose what changes
 
