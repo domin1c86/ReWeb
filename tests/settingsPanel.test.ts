@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ENGINE_LABELS, ENGINE_ORDER } from '../src/storage/defaults';
 import { ConfigStore } from '../src/storage/store';
 import { SettingsPanel } from '../src/ui/settingsPanel';
 
@@ -8,7 +9,7 @@ describe('SettingsPanel UI', () => {
     localStorage.clear();
   });
 
-  it('mounts inside Shadow DOM, switches tabs, and marks unsupported engine options', () => {
+  it('mounts inside Shadow DOM, switches tabs, and shows only applicable engine options', () => {
     const store = new ConfigStore();
     const panel = new SettingsPanel(store, {
       getActiveEngineId: () => 'google',
@@ -26,26 +27,14 @@ describe('SettingsPanel UI', () => {
     expect(dialog?.hasAttribute('open')).toBe(true);
     expect(dialog?.getAttribute('role')).toBeNull(); // Native dialog semantics
 
-    // Google does not support Lite style
-    const liteCheckbox = shadow?.querySelector<HTMLInputElement>('#eng-google-lite');
-    expect(liteCheckbox?.disabled).toBe(true);
-    expect(shadow?.textContent).toContain('当前引擎不支持');
-
-    // Switch to Baidu via quick pill -> Lite style should be enabled
-    const pills = Array.from(shadow?.querySelectorAll<HTMLButtonElement>('.rw-engine-pill') ?? []);
-    const baiduPill = pills.find((p) => p.textContent?.includes('百度'));
-    baiduPill?.click();
-
-    const baiduLiteCheckbox = shadow?.querySelector<HTMLInputElement>('#eng-baidu-lite');
-    expect(baiduLiteCheckbox?.disabled).toBe(false);
-
-    // Switch to DuckDuckGo -> removePrediction should be disabled
-    const ddgPill = Array.from(shadow?.querySelectorAll<HTMLButtonElement>('.rw-engine-pill') ?? []).find(
-      (p) => p.textContent?.includes('DuckDuckGo')
-    );
-    ddgPill?.click();
-    const ddgPred = shadow?.querySelector<HTMLInputElement>('#eng-duckduckgo-pred');
-    expect(ddgPred?.disabled).toBe(true);
+    for (const id of ENGINE_ORDER) {
+      const pills = Array.from(shadow!.querySelectorAll<HTMLButtonElement>('.rw-engine-pill'));
+      pills.find((pill) => pill.textContent?.startsWith(ENGINE_LABELS[id]))!.click();
+      expect(Boolean(shadow!.querySelector('#eng-' + id + '-lite'))).toBe(id === 'baidu');
+      expect(Boolean(shadow!.querySelector('#eng-' + id + '-pred'))).toBe(id !== 'duckduckgo');
+      expect(shadow!.querySelector('#eng-' + id + '-eyecare')).not.toBeNull();
+      expect(shadow!.querySelector('#global-autopage')).toBeNull();
+    }
 
     // Switch to Global tab (Figure 2 items)
     const tabGlobal = shadow?.querySelectorAll<HTMLButtonElement>('.rw-tab-btn')[1];
@@ -60,6 +49,33 @@ describe('SettingsPanel UI', () => {
     darkCheckbox!.dispatchEvent(new Event('change'));
     expect(store.getGlobal().darkMode).toBe(true);
     expect(host?.getAttribute('data-theme')).toBe('dark');
+  });
+
+  it('previews wallpaper only for the active page while saving the selected engine', () => {
+    const store = new ConfigStore();
+    const preview = vi.fn();
+    store.updateEngine('bing', { backgroundEnabled: true });
+    store.updateEngine('google', { backgroundEnabled: true });
+    const panel = new SettingsPanel(store, {
+      getActiveEngineId: () => 'google', getBlockedCount: () => 0, onPreviewBackground: preview,
+    });
+    panel.open();
+    const root = document.getElementById('reweb-settings-host')!.shadowRoot!;
+    const adjust = () => {
+      const range = root.querySelector<HTMLInputElement>('input[type=range]')!;
+      range.value = '0.5';
+      range.dispatchEvent(new Event('input'));
+      range.dispatchEvent(new Event('change'));
+    };
+    Array.from(root.querySelectorAll<HTMLButtonElement>('.rw-engine-pill'))
+      .find((pill) => pill.textContent === ENGINE_LABELS.bing)!.click();
+    adjust();
+    expect(preview).not.toHaveBeenCalled();
+    expect(store.getEngine('bing').backgroundOpacity).toBe(0.5);
+    expect(store.getEngine('google').backgroundOpacity).not.toBe(0.5);
+    panel.open();
+    adjust();
+    expect(preview).toHaveBeenCalledWith(0.5, 0);
   });
 
   it('saves the warm white preset and a custom page color across reloads', () => {

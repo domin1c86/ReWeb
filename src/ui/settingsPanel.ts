@@ -375,10 +375,9 @@ export class SettingsPanel {
     card.appendChild(
       this.createToggleRow({
         id: `eng-${engineId}-pred`,
-        label: '独有1-移除搜索预测',
-        checked: cap.removePrediction.supported ? cfg.removePrediction : false,
+        label: '移除搜索预测',
+        checked: cfg.removePrediction,
         supported: cap.removePrediction.supported,
-        unsupportedReason: cap.removePrediction.reason,
         helpText: '隐藏搜索引擎输入框下拉热词推荐、大家还在搜与相关预测建议区域。',
         onChange: (val) => this.store.updateEngine(engineId, { removePrediction: val }),
       })
@@ -388,16 +387,15 @@ export class SettingsPanel {
     card.appendChild(
       this.createToggleRow({
         id: `eng-${engineId}-lite`,
-        label: `独有2-${ENGINE_LABELS[engineId]}Lite显示样式`,
-        checked: cap.liteStyle.supported ? cfg.liteStyle : false,
+        label: '百度 Lite 显示样式',
+        checked: cfg.liteStyle,
         supported: cap.liteStyle.supported,
-        unsupportedReason: cap.liteStyle.reason,
         helpText: '精简百度页面顶部统计栏、反馈浮标与页脚冗余元素，保留核心搜索结果。',
         onChange: (val) => this.store.updateEngine(engineId, { liteStyle: val }),
       })
     );
 
-    card.appendChild(this.createDivider());
+    if (cap.removePrediction.supported || cap.liteStyle.supported) card.appendChild(this.createDivider());
 
     // 护眼模式
     card.appendChild(
@@ -480,7 +478,7 @@ export class SettingsPanel {
       })
     );
 
-    if (cfg.backgroundEnabled) {
+    if (cap.backgroundImage.supported && cfg.backgroundEnabled) {
       card.appendChild(this.createBackgroundSubpanel(engineId, cfg.backgroundUrl, cfg.backgroundOpacity, cfg.backgroundBlur));
     }
 
@@ -502,7 +500,7 @@ export class SettingsPanel {
       })
     );
 
-    if (cfg.customLessEnabled) {
+    if (cap.customLess.supported && cfg.customLessEnabled) {
       card.appendChild(
         this.createLessEditorSubpanel({
           id: `eng-less-code-${engineId}`,
@@ -743,17 +741,15 @@ export class SettingsPanel {
     label: string;
     checked: boolean;
     supported: boolean;
-    unsupportedReason?: string;
     helpText?: string;
     noIndent?: boolean;
     onChange: (checked: boolean) => void;
-  }): HTMLElement {
+  }): HTMLElement | DocumentFragment {
+    if (!opts.supported) return document.createDocumentFragment();
     const wrapper = document.createElement('div');
 
     const row = document.createElement('div');
-    row.className = `rw-row ${opts.noIndent ? 'no-indent' : ''} ${
-      opts.supported ? '' : 'disabled'
-    }`.trim();
+    row.className = `rw-row ${opts.noIndent ? 'no-indent' : ''}`.trim();
 
     const labelWrap = document.createElement('div');
     labelWrap.className = 'rw-row-label-wrap';
@@ -764,14 +760,7 @@ export class SettingsPanel {
     labelEl.textContent = opts.label;
     labelWrap.appendChild(labelEl);
 
-    if (!opts.supported) {
-      const badge = document.createElement('span');
-      badge.className = 'rw-unsupported-tag';
-      badge.textContent = '当前引擎不支持';
-      labelWrap.appendChild(badge);
-    }
-
-    const tipText = !opts.supported && opts.unsupportedReason ? opts.unsupportedReason : opts.helpText;
+    const tipText = opts.helpText;
     let tipEl: HTMLElement | null = null;
 
     if (tipText) {
@@ -801,13 +790,12 @@ export class SettingsPanel {
     }
 
     const switchLabel = document.createElement('label');
-    switchLabel.className = `rw-switch ${opts.supported ? '' : 'is-disabled'}`.trim();
+    switchLabel.className = 'rw-switch';
 
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.id = opts.id;
     input.checked = opts.checked;
-    input.disabled = !opts.supported;
 
     const track = document.createElement('span');
     track.className = 'rw-switch-track';
@@ -916,7 +904,9 @@ export class SettingsPanel {
       currentOpacity = Number(opRange.value);
       opText.textContent = `卡片不透明度 (${Math.round(currentOpacity * 100)}%)`;
       if (this.callbacks.onPreviewBackground) {
-        this.callbacks.onPreviewBackground(currentOpacity, currentBlur);
+        if (engineId === this.callbacks.getActiveEngineId()) {
+          this.callbacks.onPreviewBackground(currentOpacity, currentBlur);
+        }
       } else {
         this.store.updateEngine(engineId, { backgroundOpacity: currentOpacity });
       }
@@ -941,7 +931,9 @@ export class SettingsPanel {
       currentBlur = Number(blurRange.value);
       blurText.textContent = `背景模糊 (${currentBlur}px)`;
       if (this.callbacks.onPreviewBackground) {
-        this.callbacks.onPreviewBackground(currentOpacity, currentBlur);
+        if (engineId === this.callbacks.getActiveEngineId()) {
+          this.callbacks.onPreviewBackground(currentOpacity, currentBlur);
+        }
       } else {
         this.store.updateEngine(engineId, { backgroundBlur: currentBlur });
       }

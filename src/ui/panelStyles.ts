@@ -16,7 +16,6 @@ export function getPanelStyles(): string {
       --rw-tip-bg: #eff6ff;
       --rw-tip-border: #bfdbfe;
       --rw-danger: #dc2626;
-      --rw-disabled-bg: #f3f4f6;
     }
 
     :host([data-theme="dark"]) {
@@ -33,7 +32,6 @@ export function getPanelStyles(): string {
       --rw-tip-bg: #1e293b;
       --rw-tip-border: #334155;
       --rw-danger: #f87171;
-      --rw-disabled-bg: #16181d;
       color-scheme: dark;
     }
 
@@ -269,9 +267,6 @@ export function getPanelStyles(): string {
       padding-left: 0;
     }
 
-    .rw-row.disabled {
-      opacity: 0.62;
-    }
 
     .rw-row-label-wrap {
       display: flex;
@@ -287,17 +282,6 @@ export function getPanelStyles(): string {
       cursor: pointer;
     }
 
-    .rw-unsupported-tag {
-      display: inline-flex;
-      align-items: center;
-      font-size: 11px;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: var(--rw-disabled-bg);
-      color: var(--rw-muted);
-      border: 1px solid var(--rw-border);
-    }
 
     .rw-help-btn {
       width: 17px;
@@ -340,9 +324,6 @@ export function getPanelStyles(): string {
       align-items: center;
       flex-shrink: 0;
       cursor: pointer;
-    }
-    .rw-switch.is-disabled {
-      cursor: not-allowed;
     }
 
     .rw-switch input {
